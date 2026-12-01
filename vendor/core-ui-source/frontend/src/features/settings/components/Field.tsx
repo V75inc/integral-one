@@ -71,22 +71,29 @@ export function ToggleRow({
   onChange,
   label,
   hint,
+  disabled,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: ReactNode;
   hint?: ReactNode;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
-      onClick={() => onChange(!checked)}
+      disabled={disabled}
+      onClick={() => {
+        if (disabled) return;
+        onChange(!checked);
+      }}
       className={`
         flex w-full items-center justify-between gap-4
         rounded-[var(--radius-card)] border border-[var(--border-subtle)]
         bg-[var(--panel-2)] px-4 py-3 text-left
         transition hover:border-[var(--panel-border)]
         focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)]
+        ${disabled ? 'cursor-not-allowed opacity-60 hover:border-[var(--border-subtle)]' : ''}
       `}
       aria-pressed={checked}
     >
@@ -119,18 +126,23 @@ export function ToggleRow({
 export function StatusPill({
   state,
   children,
+  title,
 }: {
-  state: 'ok' | 'warn' | 'idle';
+  state: 'ok' | 'warn' | 'error' | 'idle';
   children: ReactNode;
+  title?: string;
 }) {
   const cls =
     state === 'ok'
       ? 'text-[var(--success-fg)] bg-[var(--success-bg)]'
       : state === 'warn'
         ? 'text-[var(--warn-fg)] bg-[var(--warn-bg)]'
-        : 'text-[var(--badge-muted-fg)] bg-[var(--badge-muted-bg)]';
+        : state === 'error'
+          ? 'text-[var(--danger-fg)] bg-[var(--danger-bg)]'
+          : 'text-[var(--badge-muted-fg)] bg-[var(--badge-muted-bg)]';
   return (
     <span
+      title={title}
       className={`inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] px-2 py-0.5 text-[10px] uppercase tracking-wide ${cls}`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />

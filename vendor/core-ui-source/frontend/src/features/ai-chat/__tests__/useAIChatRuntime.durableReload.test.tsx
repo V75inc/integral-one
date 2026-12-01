@@ -53,6 +53,7 @@ vi.mock("../../../api/aiChat", () => ({
     })),
     getThreadIfChanged: vi.fn(),
     createThread: vi.fn(),
+    appendSystemMessage: vi.fn(async () => ({id: "saved-receipt"})),
     listFollowUps: vi.fn(async () => ({items: [], paused: false})),
     queueFollowUp: vi.fn(),
     cancelThread: vi.fn(async () => ({ thread_id: "t1", cancelled: true })),
@@ -73,6 +74,25 @@ function nativeProvider(streamTurn: ChatProvider["streamTurn"]): ChatProvider {
 }
 
 describe("owned durable work after reload", () => {
+  it("persists one completion receipt across concurrent chat surfaces", async () => {
+    vi.mocked(aiChatApi.listThreads).mockResolvedValue([thread]);
+    vi.mocked(aiChatApi.getThread).mockResolvedValue({...thread, messages: [user]});
+    const provider = nativeProvider(async function* () {});
+    const first = renderHook(() => useAIChatRuntime(provider, {initialThreadId: "t1"}));
+    const second = renderHook(() => useAIChatRuntime(provider, {initialThreadId: "t1"}));
+    await waitFor(() => expect(first.result.current.composerReady && second.result.current.composerReady).toBe(true));
+    await act(async () => {
+      await Promise.all([
+        first.result.current.appendAssistantNote("Updates applied", "review-a"),
+        second.result.current.appendAssistantNote("Updates applied", "review-a"),
+      ]);
+    });
+    expect(aiChatApi.appendSystemMessage).toHaveBeenCalledTimes(1);
+    vi.mocked(aiChatApi.appendSystemMessage).mockResolvedValueOnce({id: "saved-receipt-b"} as Awaited<ReturnType<typeof aiChatApi.appendSystemMessage>>);
+    await act(async () => { await first.result.current.appendAssistantNote("Updates applied", "review-b"); });
+    expect(aiChatApi.appendSystemMessage).toHaveBeenCalledTimes(2);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(aiChatApi.listFollowUps).mockResolvedValue({items: [], paused: false});

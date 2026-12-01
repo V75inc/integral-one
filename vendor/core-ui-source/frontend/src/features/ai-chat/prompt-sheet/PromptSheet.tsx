@@ -6,36 +6,73 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 import { Button } from '../../../components/ui';
 import JsonViewer from '../../../components/ui/JsonViewer';
-import { IconButton, Input, Surface, Text } from '../../../ui';
+import { IconButton, Input, Text } from '../../../ui';
+import { useCallReview } from "../voiceReviewPresentation";
 import { usePromptQueue } from './usePromptQueue';
 import type { PromptQuestionItem, PromptStagedWriteItem } from './types';
 
-/**
- * Bottom sheet over the chat composer — unified Prompt Sheet for clarifying
- * questions and staged-write bless. Composer stays locked while open.
- *
- * Call once in the viewport footer; pass ``composerLocked`` into Composer.
- */
+/** The queue owns the proposal. Its presentation lives in the conversation. */
 export function PromptSheetHost({
   children,
 }: {
   children: (state: {
     composerLocked: boolean;
     canReplyInChat: boolean;
+    reviewedProposalId?: string;
+    replyToReview: ReturnType<typeof usePromptQueue>["replyToReview"];
     sheet: ReactNode;
   }) => ReactNode;
 }) {
   const sheet = usePromptQueue();
-  const node = sheet.open && sheet.current ? <PromptSheetView sheet={sheet} /> : null;
+  const voice = useCallReview();
+  const item = sheet.current;
+  const canDecide = sheet.open && item?.kind === 'staged_write' && item.status === 'pending'
+    && (!item.staged_state || item.staged_state === 'pending') && !item.last_error
+    && sheet.items.filter(candidate => candidate.status === 'pending').length === 1;
+  const inCall = !!voice && voice.threadId === sheet.threadId;
+  const node = sheet.open && item && (item.kind === 'staged_write' ? (
+    <InlineReview key={JSON.stringify([sheet.threadId, item.token, inCall])}
+      sheet={sheet} item={item} canDecide={canDecide} />
+  ) : <PromptSheetView sheet={sheet} />);
   return (
     <>
       {children({
         composerLocked: sheet.open,
+        replyToReview: sheet.replyToReview,
+        reviewedProposalId: canDecide ? item.token : undefined,
         canReplyInChat: sheet.open && sheet.current?.kind === 'staged_write',
         sheet: node,
       })}
     </>
   );
+}
+
+function InlineReview({ sheet, item, canDecide }: {
+  sheet: ReturnType<typeof usePromptQueue>;
+  item: PromptStagedWriteItem;
+  canDecide: boolean;
+}) {
+  const [showDetails, setExpanded] = useState(false);
+  const expanded = showDetails || sheet.strongReviewToken === item.token;
+  const diff = item.diff_machine;
+  return <section aria-label="Proposed change" className="space-y-2 border-l-2 border-[var(--brand-accent)] pl-4">
+    {!expanded && <ApprovalRequestContent staged={{
+      kind: item.write_kind ?? '', summary: item.summary ?? '',
+      diff_human: '', diff_machine: diff && typeof diff === 'object' && !Array.isArray(diff)
+        ? diff as Record<string, unknown> : {},
+    }} />}
+    <div className="space-y-1">
+      <Text as="p" variant="body" weight="medium" role="status">
+        {item.last_error || sheet.error ? 'This change needs attention.' : canDecide
+          ? 'Would you like to proceed with this change?'
+          : 'View details to check the status and available actions.'}
+      </Text>
+      {canDecide && <Text as="p" variant="body-sm" tone="muted">You can say yes, suggest a change, ask a question, or say no or not yet.</Text>}
+      <button type="button" className="underline underline-offset-2" aria-expanded={expanded}
+        onClick={() => { if (sheet.strongReviewToken === item.token) sheet.cancelStrongReview(); setExpanded(!expanded); }}><Text variant="body-sm" tone="muted">{expanded ? 'Hide details' : 'View details'}</Text></button>
+    </div>
+    {expanded && <PromptSheetView sheet={sheet} />}
+  </section>;
 }
 
 function PromptSheetView({
@@ -47,22 +84,13 @@ function PromptSheetView({
 
   return (
     <div
-      role="dialog"
+      role="region"
       aria-label={sheet.current.kind === 'question' ? 'Agent prompts' : 'Approve a change'}
       data-prompt-sheet="open"
       className="w-full"
     >
-      <Surface
-        tone="panel"
-        border="subtle"
-        radius="none"
-        elevation="card"
-        className="
-          w-full rounded-t-2xl border-b-0 px-5 pb-4 pt-3
-          shadow-[0_-10px_28px_rgba(0,0,0,0.12)]
-        "
-      >
-            {sheet.page.total > 1 || sheet.current.kind === 'question' || sheet.current.status !== 'pending' ? <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="space-y-2">
+        {sheet.page.total > 1 || sheet.current.kind === 'question' || sheet.current.status !== 'pending' ? <div className="mb-3 flex items-center justify-between gap-2">
         <Text variant="label" tone="muted">
           {sheet.page.total > 1
             ? `Prompt ${sheet.page.index + 1} of ${sheet.page.total}`
@@ -109,7 +137,10 @@ function PromptSheetView({
           key={sheet.current.id}
           item={sheet.current}
           busy={sheet.busy}
-          onApprove={sheet.approveWrite}
+          onApprove={() => sheet.approveWrite()}
+          strongReview={sheet.strongReviewToken === sheet.current.token}
+          onConfirmImpact={() => sheet.approveWrite(sheet.current?.kind === 'staged_write' ? sheet.current.token : undefined)}
+          onCancelImpact={sheet.cancelStrongReview}
           onReject={sheet.rejectWrite}
           onRevised={() => void sheet.refresh()}
           error={sheet.error}
@@ -134,7 +165,7 @@ function PromptSheetView({
           Cancel all
         </Button>
       </div> : null}
-    </Surface>
+    </div>
     </div>
   );
 }
@@ -255,6 +286,7 @@ function WritePage({
   onApprove,
   onReject,
   onRevised,
+  strongReview, onConfirmImpact, onCancelImpact,
   error,
 }: {
   item: PromptStagedWriteItem;
@@ -262,6 +294,9 @@ function WritePage({
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
   onRevised: () => void;
+  strongReview: boolean;
+  onConfirmImpact: () => Promise<void>;
+  onCancelImpact: () => void;
   error: string | null;
 }) {
   const terminal = ['consumed', 'expired', 'revoked'].includes(item.staged_state ?? '');
@@ -328,9 +363,15 @@ function WritePage({
           <div className="mt-2"><JsonViewer data={operation.diff_machine} defaultExpandDepth={2} maxHeight="40vh" /></div>
         </details> : null}
       </div>
-      {pending ? (
+      {pending && strongReview && <div aria-label="Confirm high-impact change" role="group" className="space-y-2">
+        <Text as="p" variant="body" weight="medium">Confirm this high-impact change?</Text>
+        <Text as="p" variant="body-sm">Review the affected records, access or structure above before confirming {item.summary || 'this change'}.</Text>
+        <Button type="button" disabled={busy} onClick={() => void onConfirmImpact()}>Confirm this exact change</Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onCancelImpact}>Go back</Button>
+      </div>}
+      {pending && !strongReview ? (
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
-          {item.staged_state !== 'blessed' && (item.can_edit_entries ?? ['create_entry', 'update_entry', 'file_content'].includes(item.write_kind || '')) ? <EditEntryProposal token={item.token} disabled={busy} onRevised={onRevised} /> : null}
+          {item.staged_state !== 'blessed' && (item.can_edit_entries ?? ['create_entry', 'update_entry', 'file_content'].includes(item.write_kind || '')) ? <EditEntryProposal inline token={item.token} disabled={busy} onRevised={onRevised} /> : null}
           {!needsFreshProposal && <Button
             type="button"
             size="sm"

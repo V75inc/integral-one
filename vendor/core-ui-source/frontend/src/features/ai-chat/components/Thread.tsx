@@ -70,7 +70,7 @@ import { useAgentiveCapability } from "../../settings/hooks/useAgentiveCapabilit
 import { normalizeEntityRefs } from "../../../components/chat/chatEntityTokens";
 import { TaggedMessageContent } from "../../../components/chat/TaggedMessageContent";
 import type { ChatEntityRef } from "../../../types/chatEntityRefs";
-import { AuiTaggableComposer } from "./AuiTaggableComposer";
+import { AuiTaggableComposer, type ReviewReplyHandler } from "./AuiTaggableComposer";
 import { ComposerSendWithRefs } from "./ComposerSendWithRefs";
 import { MarkdownText } from "./MarkdownText";
 import { MarkdownContent } from "../../../components/ui/MarkdownContent";
@@ -88,6 +88,8 @@ import { ToolFallback } from "./ToolFallback";
 import { LogoMark } from "../../../components/ui/Logo";
 import { MessageUndoActions } from "./MessageUndoActions";
 import { ComposerAttachmentErrorToast } from "./ComposerAttachmentErrorToast";
+import { ResidentPermissions } from "./ResidentPermissions";
+import { NativeVoiceCall } from "./NativeVoiceCall";
 import { ComposerMicButton } from "./ComposerMicButton";
 import { ComposerDictationProvider } from "../../speech/ComposerDictationContext";
 import { friendlyChatFailure, hasAssistantDebugPayload, isContextLimitFailure, isModelSetupFailure } from "./assistantMessagePresentation";
@@ -110,8 +112,9 @@ export interface AIChatThreadProps {
  * thought grouping for reasoning + tool calls.
  */
 export function AIChatThread({ providerLabel, showHeader = true }: AIChatThreadProps) {
-  const { activeProviderId, activeThreadId } = useChatActivity();
+  const { activeProviderId, activeThreadId, profileFilter, voiceAwareComposerKey } = useChatActivity();
   const { scope: mandateScope } = useScope();
+  const voiceStartedThread = Boolean(activeThreadId && voiceAwareComposerKey?.startsWith("fresh:"));
   // Stray keystrokes anywhere on this surface land in the composer. The
   // composer autoFocuses on mount, but any click on a message, a scroll
   // region or a dismissed popover moves focus off it and typing then went
@@ -178,41 +181,46 @@ export function AIChatThread({ providerLabel, showHeader = true }: AIChatThreadP
             which reads as clipped when the transcript is scrolled to top. */}
         <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] flex-1 flex-col px-4 pt-10">
           <AuiIf condition={(s) => s.thread.isEmpty}>
-            <ThreadWelcome />
+            {voiceStartedThread
+              ? <Text as="p" variant="body-sm" tone="muted" className="my-auto text-center">Voice conversation</Text>
+              : <ThreadWelcome />}
           </AuiIf>
 
-          <div className="mb-10 flex flex-col gap-y-8 empty:hidden">
-            <ThreadPrimitive.Messages>
-              {() => <ThreadMessage />}
-            </ThreadPrimitive.Messages>
-            {activeProviderId === "integral_native" && activeThreadId && !activeThreadId.startsWith("local-") && (
-              <MandateReviews threadId={activeThreadId} workspaceId={mandateScope?.workspaceId ?? null} />
-            )}
-            <ActivityStrip />
-          </div>
-
-          <ThreadPrimitive.ViewportFooter
-            className="
-              sticky bottom-0 mt-auto flex flex-col gap-3
-              overflow-visible bg-[var(--section-bg)] pb-4 pt-2 md:pb-6
-            "
-          >
-            <ThreadScrollToBottom />
-            <PromptSheetHost>
-              {({ composerLocked, canReplyInChat, sheet }) => (
-                <>
+          <PromptSheetHost>
+            {({ composerLocked, canReplyInChat, reviewedProposalId, replyToReview, sheet }) => (
+              <>
+                <div className="mb-10 flex flex-col gap-y-8 empty:hidden">
+                  <ThreadPrimitive.Messages>
+                    {() => <ThreadMessage />}
+                  </ThreadPrimitive.Messages>
+                  {activeProviderId === "integral_native" && activeThreadId && !activeThreadId.startsWith("local-") && (
+                    <MandateReviews threadId={activeThreadId} workspaceId={mandateScope?.workspaceId ?? null} />
+                  )}
+                  <ActivityStrip />
                   {sheet}
+                </div>
+
+                <ThreadPrimitive.ViewportFooter
+                  className="
+                    sticky bottom-0 mt-auto flex flex-col gap-3
+                    overflow-visible bg-[var(--section-bg)] pb-4 pt-2 md:pb-6
+                  "
+                >
+                  <ThreadScrollToBottom />
                   <ChatFollowUps locked={composerLocked} />
                   <Composer
+                    key={voiceAwareComposerKey ?? activeThreadId ?? `fresh:${profileFilter ?? ""}`}
+                    onReviewReply={replyToReview}
+                    reviewedProposalId={activeProviderId === "integral_native" ? reviewedProposalId : undefined}
                     locked={
                       composerLocked &&
                       !(activeProviderId === 'integral_native' && canReplyInChat)
                     }
                   />
-                </>
-              )}
-            </PromptSheetHost>
-          </ThreadPrimitive.ViewportFooter>
+                </ThreadPrimitive.ViewportFooter>
+              </>
+            )}
+          </PromptSheetHost>
         </div>
       </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>
@@ -1313,12 +1321,16 @@ function ComposerHostAccessory() {
   return <Hint workspaceId={workspaceId} />;
 }
 
-export function Composer({ locked = false, home = false, onSendAttempt }: { locked?: boolean; home?: boolean; onSendAttempt?: () => void }) {
+export function Composer({ locked = false, home = false, reviewedProposalId, onReviewReply, onSendAttempt }: { locked?: boolean; home?: boolean; reviewedProposalId?: string; onReviewReply?: ReviewReplyHandler; onSendAttempt?: () => void }) {
   const { blockedReason } = useAgentiveCapability();
-  const { composerReady = true } = useChatActivity();
+  const { composerReady = true, needsDraftAgent, profileChoices } = useChatActivity();
 
   if (!composerReady) {
     return <div role="status" className="px-3 py-3 text-sm text-[var(--text-muted)]">Loading conversation…</div>;
+  }
+
+  if (needsDraftAgent) {
+    return <div role="status" className="px-3 py-3 text-sm text-[var(--text-muted)]">{profileChoices?.length ? "Choose an assistant to start a conversation." : "Start a new conversation to use your workspace assistant."}</div>;
   }
 
   if (isModelSetupFailure(blockedReason)) {
@@ -1372,10 +1384,12 @@ export function Composer({ locked = false, home = false, onSendAttempt }: { lock
           <AuiTaggableComposer
             autoFocus={!home}
             rows={2}
-            placeholder={home ? "Tell Integral what you need…" : "Ask Integral…"}
+            placeholder={reviewedProposalId ? "Reply to Integral…" : home ? "Tell Integral what you need…" : "Ask Integral…"}
             aria-label={home ? "Draft for Integral AI" : "Message input"}
             acceptHandoff={!home}
             queueWhileRunning={!home}
+            reviewedProposalId={reviewedProposalId}
+            onReviewReply={onReviewReply}
             onSendAttempt={onSendAttempt}
             className="
               block w-full resize-none bg-transparent
@@ -1384,7 +1398,7 @@ export function Composer({ locked = false, home = false, onSendAttempt }: { lock
               outline-none focus:outline-none
             "
           />
-          <ComposerAction home={home} />
+          <ComposerAction home={home} reviewOpen={Boolean(reviewedProposalId)} />
         </div>
         <Text as="p" variant="meta" tone="subtle" className="px-2 pt-1">
           Use @ for people · # for Apps and Tracks
@@ -1490,7 +1504,7 @@ function AttachmentChip() {
   );
 }
 
-function ComposerAction({ home = false }: { home?: boolean }) {
+function ComposerAction({ home = false, reviewOpen = false }: { home?: boolean; reviewOpen?: boolean }) {
   const suggestions = useScopedSuggestions();
   const aui = useAui();
   const refs = useChatEntityRefsOptional();
@@ -1499,13 +1513,15 @@ function ComposerAction({ home = false }: { home?: boolean }) {
   const hasAttachments = useAuiState(s => s.composer.attachments.length > 0);
   const actionRef = useRef<HTMLDivElement>(null);
   return (
-    <div ref={actionRef} className="relative flex min-w-0 items-center gap-2" role="group" aria-label="Message actions">
-      <div className="flex min-w-0 flex-1 items-center gap-1">
-        <HoverTooltip label="Attach an image or file" placement="top"><ComposerPrimitive.AddAttachment asChild>
+    <div ref={actionRef} className="composer-toolbar relative flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="Message actions">
+      {!home && steeringRunning && hasAttachments && (
+        <Text variant="meta" tone="subtle" className="basis-full">Send attachments after this reply.</Text>
+      )}
+      <div className="composer-tools flex max-w-full flex-wrap items-center gap-1">
+        <HoverTooltip label="Attach an image or file" placement="top-start"><ComposerPrimitive.AddAttachment asChild>
           <button
             type="button"
             aria-label="Attach a file"
-            title="Attach an image or file"
             className="
               flex h-10 w-10 shrink-0 items-center justify-center rounded-full
               text-[var(--text-subtle)]
@@ -1526,15 +1542,14 @@ function ComposerAction({ home = false }: { home?: boolean }) {
         }))} /></HoverTooltip>
         <ConversationModelPicker />
       </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {!home && steeringRunning && hasAttachments && (
-          <Text variant="meta" tone="subtle">Send attachments after this reply.</Text>
-        )}
+      <div className="composer-controls ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+        <ResidentPermissions />
         <ComposerMicButton />
-        <AuiIf condition={(s) => !s.thread.isRunning || (!home && steeringRunning)}>
+        <NativeVoiceCall home={home} />
+        <AuiIf condition={(s) => !s.thread.isRunning || reviewOpen || (!home && steeringRunning)}>
           <ComposerSendWithRefs
-            aria-label={home ? "Ask Integral" : steeringRunning ? "Queue message" : "Send message"}
-            queue={!home && steeringRunning}
+            aria-label={home ? "Ask Integral" : reviewOpen ? "Reply to review" : steeringRunning ? "Queue message" : "Send message"}
+            queue={reviewOpen || (!home && steeringRunning)}
             className={home ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--cta-bg)] text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]" : `
               flex h-10 w-10 shrink-0 items-center justify-center rounded-full
               bg-[var(--cta-bg)] text-[var(--cta-fg)]

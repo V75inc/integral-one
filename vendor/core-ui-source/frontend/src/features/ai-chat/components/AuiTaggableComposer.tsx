@@ -15,10 +15,12 @@ import { consumePendingChatInput, OPEN_AI_CHAT_EVENT } from "../chatHandoff";
 import { Text } from "../../../ui";
 import { CHAT_MESSAGE_LENGTH_HINT, chatMessageTooLong } from "../messageLength";
 
+export type ReviewReplyHandler = (token: string, text: string) => Promise<{ handled: boolean; message?: string; error_code?: string }>;
+
 type AuiTaggableComposerProps = Omit<
   React.TextareaHTMLAttributes<HTMLTextAreaElement>,
   "value" | "onChange"
-> & { acceptHandoff?: boolean; queueWhileRunning?: boolean; onSendAttempt?: () => void };
+> & { onReviewReply?: ReviewReplyHandler; reviewedProposalId?: string; acceptHandoff?: boolean; queueWhileRunning?: boolean; onSendAttempt?: () => void };
 
 export function AuiTaggableComposer({
   className,
@@ -30,6 +32,8 @@ export function AuiTaggableComposer({
   "aria-label": ariaLabel,
   acceptHandoff = true,
   queueWhileRunning = false,
+  reviewedProposalId,
+  onReviewReply,
   onSendAttempt,
 }: AuiTaggableComposerProps) {
   const aui = useAui();
@@ -39,6 +43,8 @@ export function AuiTaggableComposer({
   const { activeThreadId, composerReady, isRunning, steeringRunning, queueFollowUp } = useChatActivity();
   const composerText = useAuiState((s) => s.composer.text ?? "");
   const [localValue, setLocalValue] = useState(composerText);
+  const draftReview = useRef<{ token: string; text: string }>();
+  const [reviewError, setReviewError] = useState("");
   const lengthHintId = useId();
   const messageTooLong = chatMessageTooLong(localValue);
   // The composer is one box for the whole surface. Switching chats (including
@@ -55,12 +61,16 @@ export function AuiTaggableComposer({
   entityRefsRef.current = entityRefs;
 
   useEffect(() => {
-    setLocalValue(composerText);
+    // An ordinary turn can clear its runtime composer after the next review
+    // appears. Keep the user's in-progress, proposal-bound reply visible.
+    if (!draftReview.current) setLocalValue(composerText);
   }, [composerText]);
 
   useEffect(() => {
     if (seenThread.current === activeThreadId) return;
     seenThread.current = activeThreadId;
+    draftReview.current = undefined;
+    setReviewError("");
     setLocalValue("");
     setEntityRefs([]);
     entityRefsCtx?.setPendingEntityRefs([]);
@@ -82,6 +92,7 @@ export function AuiTaggableComposer({
         // A Home submission belongs to the workspace in which it was clicked.
         // Never send a deferred handoff after the user switches workspace.
         if (input.submit && (!input.workspaceId || input.workspaceId !== scope?.workspaceId || !input.principalId || input.principalId !== principalId)) return;
+        draftReview.current = undefined;
         setLocalValue(input.text);
         aui.composer().setText(input.text);
         if (input.submit && !chatMessageTooLong(input.text)) {
@@ -110,10 +121,16 @@ export function AuiTaggableComposer({
 
   const handleChange = useCallback(
     (next: string) => {
+      const composer = aui.composer();
+      // Bind a new draft to the review actually displayed when typing began.
+      // A review replacement while the caller is typing must not retarget it.
+      const token = localValue.trim() ? draftReview.current?.token : reviewedProposalId;
+      draftReview.current = token && next.trim() ? { token, text: next } : undefined;
+      setReviewError("");
       setLocalValue(next);
-      aui.composer().setText(next);
+      composer.setText(next);
     },
-    [aui],
+    [aui, localValue, reviewedProposalId],
   );
 
   const handleEntityRefsChange = useCallback(
@@ -130,10 +147,39 @@ export function AuiTaggableComposer({
     // Dictation can add words after submit was requested. Validate the live
     // composer before consuming references or clearing any draft state.
     const composer = aui.composer();
-    const { text, attachments } = composer.getState();
+    const { text: runtimeText, attachments } = composer.getState();
+    const draft = draftReview.current;
+    const text = draft?.text ?? runtimeText;
     if (chatMessageTooLong(text)) return;
     if (queueSubmittingRef.current) return;
     const refs = entityRefsRef.current;
+    const target = draft?.token;
+    if (reviewedProposalId && !target && text.trim()) {
+      setReviewError("This draft started before the current review. Clear it and type your reply to this proposal.");
+      return;
+    }
+    if (activeThreadId && target && onReviewReply && !refs.length && !attachments?.length && text.trim()) {
+      queueSubmittingRef.current = true;
+      try {
+        const result = await onReviewReply(target, text);
+        if (seenThread.current !== activeThreadId || draftReview.current !== draft) return;
+        if (result.handled) {
+          draftReview.current = undefined;
+          setReviewError(result.error_code ? result.message || "Check the current proposal before replying." : "");
+          setLocalValue("");
+          composer.setText("");
+          return;
+        }
+        // Only this unhandled, unchanged reply can continue as ordinary chat.
+        draftReview.current = undefined;
+        composer.setText(text);
+      } catch {
+        setReviewError("I couldn’t verify the result. Check the proposal before trying again.");
+        return;
+      } finally {
+        queueSubmittingRef.current = false;
+      }
+    }
     const draftKey = JSON.stringify([activeThreadId, text.trim(), refs]);
     const retryQueue = unconfirmedQueueDraftRef.current === draftKey;
     if (queueFollowUp && ((queueWhileRunning && steeringRunning) || retryQueue)) {
@@ -158,7 +204,7 @@ export function AuiTaggableComposer({
     entityRefsCtx?.flushPendingEntityRefs();
     onSendAttempt?.();
     void aui.composer().send();
-  }, [activeThreadId, aui, entityRefsCtx, onSendAttempt, queueFollowUp, queueWhileRunning, steeringRunning]);
+  }, [activeThreadId, aui, entityRefsCtx, onSendAttempt, onReviewReply, reviewedProposalId, queueFollowUp, queueWhileRunning, steeringRunning]);
 
   const handleSubmit = useCallback(() => {
     // Finish dictation first so the last words land before the message goes.
@@ -201,6 +247,7 @@ export function AuiTaggableComposer({
       aria-invalid={messageTooLong || undefined}
       aria-describedby={messageTooLong ? lengthHintId : undefined}
     />
+    {reviewError && <Text as="p" role="alert" variant="meta">{reviewError}</Text>}
     {messageTooLong && <div id={lengthHintId} role="alert">
       <Text as="p" variant="meta" tone="danger">{CHAT_MESSAGE_LENGTH_HINT}</Text>
     </div>}

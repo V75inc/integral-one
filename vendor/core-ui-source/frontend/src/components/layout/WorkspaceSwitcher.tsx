@@ -1,3 +1,4 @@
+import { useVoiceDepartureGuard } from "../../features/ai-chat/useVoiceDepartureGuard";
 /**
  * WorkspaceSwitcher — top-of-sidebar scope selector.
  *
@@ -173,14 +174,14 @@ export function WorkspaceSwitcher({ collapsed = false }: Props) {
     );
   };
 
+  const { guardDeparture } = useVoiceDepartureGuard();
   const choose = (next: Scope) => {
     const sameScope = scope?.workspaceId === next.workspaceId;
-    setScope(next);
-    setOpen(false);
-    if (sameScope) return;
-    if (isScopedDetailRoute(location.pathname)) {
-      navigate(`/workspaces/${next.workspaceId}`);
-    }
+    guardDeparture(() => {
+      setScope(next);
+      setOpen(false);
+      if (!sameScope && isScopedDetailRoute(location.pathname)) navigate(`/workspaces/${next.workspaceId}`);
+    }, voice => voice.workspaceId !== next.workspaceId);
   };
 
   const openCreateModal = () => {
@@ -209,7 +210,7 @@ export function WorkspaceSwitcher({ collapsed = false }: Props) {
     <CreateWorkspaceModal
       open={createOpen}
       onClose={() => setCreateOpen(false)}
-      onCreated={async (created) => {
+      onCreated={async (created, destination) => {
         qc.setQueryData<Workspace[]>(['workspaces'], old => {
           const list = old ?? [];
           return list.some(w => w.id === created.id)
@@ -217,8 +218,12 @@ export function WorkspaceSwitcher({ collapsed = false }: Props) {
             : [...list, { ...created, your_role: created.your_role ?? 'owner' }];
         });
         void invalidateWorkspaceListCaches(qc);
-        setScope({ workspaceId: created.id });
-        navigate(`/workspaces/${created.id}`);
+        if (destination !== 'manage-apps') {
+          guardDeparture(() => {
+            setScope({ workspaceId: created.id });
+            navigate(`/workspaces/${created.id}`);
+          }, voice => voice.workspaceId !== created.id);
+        }
       }}
     />
   );

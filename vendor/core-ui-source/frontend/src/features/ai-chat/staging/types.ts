@@ -83,6 +83,8 @@ export interface StagedChange {
   rollback_event_ids?: string[];
 }
 
+export type StagedOperation = Pick<StagedChange, "kind" | "diff_machine">;
+
 /**
  * Type guard for tool-call results. The chat surface calls this on every
  * tool-call ``result`` to decide whether to render a StagedChangeCard or
