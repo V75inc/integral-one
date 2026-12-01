@@ -4,6 +4,18 @@ This is a development foundation PR, not a production release clearance.
 `npm audit` findings must be reported separately from passing functional tests.
 The source UI and host remain reviewed Core dependencies; fixes belong upstream.
 
+## Core rc68 release preparation — 1 December 2026
+
+A fresh root build-dependency audit reported one critical finding in the
+transitive `cross-spawn` tooling used by Electron Builder. The production
+install dependency audit reported no findings. Pin the existing major series
+to the patched `7.1.2` version; the resolved package inventory changes only
+that package. The root audit then reports six remaining moderate build-tool
+findings and no high or critical findings. Do not use a forced builder
+downgrade. Rebuild and qualify the exact signed release after the lock change;
+the earlier signed RC68 artifact is not silently substituted by this source
+repair.
+
 ## Current rc29 checkpoint — 21 October 2026
 
 One now pins the published TestPyPI rc29 wheel and its exact source tag. The
