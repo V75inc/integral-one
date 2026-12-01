@@ -105,7 +105,7 @@ jobs:
       - run: npm run build:accounts
       - run: npm run build:runtime
       - run: npm run qualify:runtime
-      - run: node scripts/qualify-upgrade.js .candidate/baseline --require-settings
+      - run: node scripts/qualify-upgrade.js .candidate/baseline --require-settings --persisted-runtime
       - if: runner.os == 'macOS'
         name: Produce and independently extract the runtime payload
         shell: bash

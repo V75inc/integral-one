@@ -167,3 +167,9 @@ for (const capabilities of [{}, {runtime: {contract_version: 1, preset: 'hosted'
     }), /older or incompatible/);
   });
 }
+
+test('a packaged host refuses a mismatched running Core version before opening the workspace', async () => {
+  let requested = false;
+  await assert.rejects(startCore({home:'/fixture',resources:'/missing',expectedVersion:'0.1.1rc68',command:{file:'integral',args:[]},runner:async()=>({contract_version:1,state:'ready',installation_id:'fixture',started:false,version:'0.1.1rc63+local10'}),request:async()=>{requested=true;return {ok:true}}}),/does not match the selected Integral version/);
+  assert.equal(requested,false);
+});

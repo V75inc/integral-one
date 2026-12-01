@@ -114,7 +114,7 @@ function runCli(command, args, { timeout = 300_000, spawnProcess = spawn, onProg
   });
 }
 
-async function startCore({ home, resources, command, runner = runCli, request = fetch, onProgress }) {
+async function startCore({ home, resources, command, runner = runCli, request = fetch, onProgress, expectedVersion }) {
   const cli = command || invocation({ resources });
   const args = ['up', '--home', home, '--no-open', '--json', '--profile', 'desktop_single_user'];
   // A first run downloads Python and the wheel's dependencies. Slow connections
@@ -123,6 +123,9 @@ async function startCore({ home, resources, command, runner = runCli, request = 
   const runtime = await runner(cli, args, { timeout: 30 * 60_000, onProgress });
   if (runtime.contract_version !== 1 || runtime.state !== 'ready' || !runtime.installation_id || typeof runtime.started !== 'boolean') {
     throw new Error('This Core release does not support the desktop runtime contract.');
+  }
+  if (expectedVersion && runtime.version !== expectedVersion) {
+    throw new Error('The running Core does not match the selected Integral version. Close the workspace and retry the reviewed runtime upgrade.');
   }
   if (runtime.deployment_profile !== 'desktop_single_user' || runtime.desktop_contract_version !== 1) {
     throw new Error('Core did not start with the desktop single-owner profile. Upgrade Core and restart the installation.');

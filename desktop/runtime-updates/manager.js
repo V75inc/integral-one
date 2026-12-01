@@ -8,6 +8,7 @@ const { invocation, runCli, startCore } = require("@integral/desktop-host/core-r
 const releases = require("./releases");
 const { matchesMigrationHome, needsAssistedMigration } = require("./migration-readiness");
 const { compareCore, compareApp } = require("../release-contract");
+const { adoptPersistedRuntime } = require("./persisted-runtime");
 const execute = promisify(execFile);
 const ID = /^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?-[a-f0-9]{16}$/;
 const hash = file => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -190,6 +191,7 @@ function createRuntimeManager({ app, resources, channel, bundledCore, request = 
         expectedIdentity = after; runtimeUser = receipt.runtime_user;
         await stopped(command(pending.oldId));
       }
+      await adoptPersistedRuntime({root, home, cli: command(pending.id), version: selected.manifest.core.version, cliRunner, copyHome, identity});
       trial = await start({ home, resources, command: command(pending.id) });
       if (!trial.owned || trial.version !== selected.manifest.core.version || trial.installation_id !== pending.installationId ||
           JSON.parse(fs.readFileSync(path.join(home, "installation.json"), "utf8")).installation_id !== pending.installationId)
@@ -229,6 +231,7 @@ function createRuntimeManager({ app, resources, channel, bundledCore, request = 
     // Keep the previous external selection until replacement qualification has
     // succeeded, so reinstalling the old host also restores its runtime choice.
     if (useBundle && state.active) { state.active = null; persist(); }
+    await adoptPersistedRuntime({root, home, cli: command(state.active), version: currentCore(), cliRunner, copyHome, identity});
     select(state.active);
   }
   function currentCore() { return state.active ? release(state.active).manifest.core.version : bundledCore.version; }

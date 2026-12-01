@@ -3,6 +3,7 @@
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
 const { matchesMigrationHome } = require("./migration-readiness");
+const { adoptPersistedRuntime } = require("./persisted-runtime");
 const hash = file => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 function regular(file) {
   const stat = fs.lstatSync(file);
@@ -126,6 +127,10 @@ async function beforeBundledBoot({ root, home, resources, cli, version, argv, cl
     failureStage = "post-migration-stop";
     await stopped();
     failureStage = "trial-start";
+    // A pre-existing Core upgrade may have pinned a stale interpreter even
+    // after the reviewed storage migration. Adopt the exact selected wheel
+    // before the owned installer trial; the outer snapshot remains the rollback.
+    await adoptPersistedRuntime({root, home, cli, version, cliRunner, copyHome, identity});
     trial = await start({ home, resources, command: cli });
     failureStage = "trial-identity";
     const afterTrial = read(path.join(home, "installation.json"));

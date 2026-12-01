@@ -31,7 +31,7 @@ if (signed) execFileSync(process.execPath, [npm, 'run', 'qualify:ui:dependencies
 for (const name of ['build:accounts', 'build:runtime']) execFileSync(process.execPath, [npm, 'run', name], { stdio: 'inherit', env: preparationEnv });
 if (signed) {
   // Runtime qualification must not inherit signing or account-service secrets.
-  execFileSync(process.execPath, [path.join(__dirname, 'qualify-upgrade.js'), path.join(root, 'resources/core'), '--require-settings'], { stdio: 'inherit', env: preparationEnv });
+  execFileSync(process.execPath, [path.join(__dirname, 'qualify-upgrade.js'), path.join(root, 'resources/core'), '--require-settings', '--persisted-runtime'], { stdio: 'inherit', env: preparationEnv });
 }
 const builder = require.resolve('electron-builder/cli.js');
 const targets = process.platform === 'darwin' ? ['--mac', 'dmg', 'zip'] : ['--win', 'nsis'];

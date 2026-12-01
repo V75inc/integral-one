@@ -121,11 +121,11 @@ async function boot() {
           window: progress, ipcMain, clipboard, version: app.getVersion(),
           start: report => {
             canCloseSetup = false;
-            return startCore({ home, resources, onProgress: report }).finally(() => { canCloseSetup = true; });
+            return startCore({ home, resources, onProgress: report, expectedVersion: options.expectedCoreVersion?.() }).finally(() => { canCloseSetup = true; });
           },
         });
       } else {
-        runtime = await startCore({ home, resources, onProgress });
+        runtime = await startCore({ home, resources, onProgress, expectedVersion: options.expectedCoreVersion?.() });
       }
       if (!runtime) { app.quit(); return; }
       workspace = runtime.web_url;
