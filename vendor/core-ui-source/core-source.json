@@ -31,8 +31,8 @@
     "frontend/index.html": "17e257f772de5ebad4d3fa5ae4312b8c518cb8d6bdaa4b95a1d3150a9ddff8da",
     "frontend/nginx.conf": "abfdeeb36f67abe510b85b2cea9fba5d8d4922878954d5a72b488c38f7a13e67",
     "frontend/nginx.docker.conf": "7e37a6b2f6fe908186b51c0ec3f3c7ac5bd8701ba32b0219d865927ed7651fc0",
-    "frontend/package-lock.json": "444baf254f7567b38174ae8c20ffc7df17d604744b09c3539fb5f74398b55b06",
-    "frontend/package.json": "90e5c5ad8f973bf4c0b8341eac46d48fa64b6d2c87b595ce1b8fb0474212f2a8",
+    "frontend/package-lock.json": "576afc494bc43e4e4c3651c19149d4f4b60ce6fac4b105530de9d0f51bf382a5",
+    "frontend/package.json": "6bf682524ef4ddaef356a899b759264639fd08af60196a2a427967d710446f3b",
     "frontend/plugins/__tests__/integralAppPublicPages.test.ts": "dc20d8c3e44a4b9a702babab18f87b934ca9f35bef90f57cd607cf2a239b3ae1",
     "frontend/plugins/integralAppPublicPages.ts": "ac70fc4afce23cd3b9e88f19ca444f39593db42c082f4e127c0fb770c624ddf8",
     "frontend/pnpm-lock.yaml": "94f1dff1e927e938c3fb78a71e737a9438d37493175148c06316dd94f4cd549e",
@@ -1477,6 +1477,6 @@
     "frontend/vitest.config.ts": "1b940263e3e0ed508cd97a15d0580d3f0ce648ba9a0db5f37adf96bf87539227"
   },
   "license_state": "Apache-2.0 Core and One; inherited component grants retained",
-  "source_commit": "1c658b00ab6679a796bf045c5a0dbccbd5d9d0a9",
-  "source_tree_sha256": "42076cbba26138345d112bef0e3409d04c40182991edd5edab6cff6fbc590763"
+  "source_commit": "db3a3103cf61c446bb22814316fe835c19664118",
+  "source_tree_sha256": "49eae0e588d76a57fd96f169725e021e82da50fbe96f3686e897440d07c4cdd7"
 }

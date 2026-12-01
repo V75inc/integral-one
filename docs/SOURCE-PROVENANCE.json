@@ -57,13 +57,13 @@
     "source_commit": "eebaa74aeb6e53d009b65dd5ef11c623a678b9bc"
   },
   "released_core": {
-    "version": "0.1.1rc67",
-    "source_commit": "1c658b00ab6679a796bf045c5a0dbccbd5d9d0a9",
-    "wheel_sha256": "6e70b8d60cd89e977bbc730bf7c8dcd209ce9a6706a5bdc25e191c71b2325136",
+    "version": "0.1.1rc68",
+    "source_commit": "db3a3103cf61c446bb22814316fe835c19664118",
+    "wheel_sha256": "8425c63ce73c3d84733e52f513ee516944d438241347393601966ab0f5e03bdf",
     "packaged_python_files_match_source": 1030,
     "original_license_and_notice_match": true,
-    "publication_index": "https://test.pypi.org/project/integral-core/0.1.1rc67/",
-    "ui_source_tree_sha256": "42076cbba26138345d112bef0e3409d04c40182991edd5edab6cff6fbc590763",
+    "publication_index": "https://test.pypi.org/project/integral-core/0.1.1rc68/",
+    "ui_source_tree_sha256": "49eae0e588d76a57fd96f169725e021e82da50fbe96f3686e897440d07c4cdd7",
     "qualification": "Automated consumer matrix required; signing, native GUI upgrade and release approval remain separate"
   },
   "previous_released_core": {
