@@ -34,3 +34,7 @@ remote mode. Account providers and profile initialization remain product code.
 It waits for the owned Core process to stop using its PID/creation-time binding,
 deduplicates concurrent stop requests and refuses exclusive update preparation
 when another process owns the workspace. Failed stops do not authorize app exit.
+
+Packaged consumers can provide an expected selected Core version to `startCore`
+or an `expectedCoreVersion` callback to `runDesktop`. The host refuses to open
+a workspace whose actual runtime reports a different version.

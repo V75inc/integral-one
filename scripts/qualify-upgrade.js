@@ -32,10 +32,10 @@ async function startOrRetry(start, stop, options) {
   }
 }
 
-async function qualify(directory, { requireSettings = false, retainEvidence = false } = {}) {
+async function qualify(directory, { requireSettings = false, retainEvidence = false, persistedRuntime = false, resourceDirectory = null } = {}) {
   const baseline = fs.readdirSync(directory).filter(name => /^integral_core-\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?-py3-none-any\.whl$/.test(name));
   assert.equal(baseline.length, 1, "Require one exact previous Core wheel");
-  const resources = path.join(__dirname, "../resources");
+  const resources = resourceDirectory || path.join(__dirname, "../resources");
   const current = invocation({ resources, command: "", prefix: "" });
   const prior = { file: current.file, args: ["tool", "run", "--python", "3.12", "--index-url", "https://pypi.org/simple", "--from", path.resolve(directory, baseline[0]), "integral"] };
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "one-upgrade-")), home = path.join(root, "store");
@@ -54,7 +54,17 @@ async function qualify(directory, { requireSettings = false, retainEvidence = fa
   }
   try {
     const start = options => startOrRetry(startCore, runCli, options);
-    const oldRuntime = await start({ home, resources, command: prior });
+    let oldRuntime = await start({ home, resources, command: prior });
+    if (persistedRuntime) {
+      // Exercise the real older Core upgrade command, which persists its own
+      // interpreter in installation.json. No production user data is involved.
+      const upgraded = await runCli(prior, ["upgrade", "--home", home, "--wheel", path.resolve(directory, baseline[0]), "--json"], {timeout: 30 * 60_000});
+      assert.equal(upgraded.version, oldRuntime.version);
+      assert.equal(upgraded.installation_id, oldRuntime.installation_id);
+      assert.ok(json(path.join(home, "installation.json")).runtime_python);
+      oldRuntime = {...upgraded, cli: prior, owned: upgraded.started};
+      console.log("Persisted prior Core interpreter created by the supported upgrade command.");
+    }
     const oldSession = await localSession(oldRuntime);
     const appResult = await api(oldRuntime, oldSession, "/api/apps", "POST", { name: "Upgrade retention fixture" });
     const app = appResult.app || appResult;
@@ -143,6 +153,22 @@ async function qualify(directory, { requireSettings = false, retainEvidence = fa
       assert.equal(expectedKeys.length, keysBefore.length + 1);
       console.log("Reviewed synthetic legacy-home migration, cold snapshot and owned installer trial: passed.");
     }
+    if (persistedRuntime) {
+      const manager = require("../desktop/runtime-updates/manager").createRuntimeManager({
+        app: {isPackaged: true, getVersion: () => require("../package.json").version},
+        resources, channel: require("../package.json").integralOneUpdates.channel,
+        bundledCore: require("../distribution.json").core, environment: {},
+        argv: ["qualification", "--home=" + home], getRuntime: () => null,
+      });
+      await manager.beforeBoot({userData: path.join(root, "profile")});
+      const adoption = json(path.join(root, "profile/runtime-updates/persisted-runtime.json"));
+      assert.equal(adoption.phase, "complete");
+      const adoptedPython = json(path.join(home, "installation.json")).runtime_python;
+      await manager.beforeBoot({userData: path.join(root, "profile")});
+      assert.deepEqual(json(path.join(root, "profile/runtime-updates/persisted-runtime.json")), adoption);
+      assert.equal(json(path.join(home, "installation.json")).runtime_python, adoptedPython);
+      console.log("Persisted runtime adoption completed and repeated boot did not repeat the upgrade.");
+    }
     const next = await start({ home, resources, command: current });
     assert.equal(next.version, require("../distribution.json").core.version, "Replacement must run the new pinned engine");
     assert.equal(next.installation_id, oldRuntime.installation_id);
@@ -198,7 +224,7 @@ async function qualify(directory, { requireSettings = false, retainEvidence = fa
 module.exports = { qualify, startOrRetry };
 if (require.main === module) {
   const flags = process.argv.slice(3);
-  if (process.argv.length < 3 || flags.some(flag => !["--require-settings", "--retain-evidence"].includes(flag)) || new Set(flags).size !== flags.length)
-    throw new Error("Usage: node scripts/qualify-upgrade.js <previous-Core-wheel-directory> [--require-settings] [--retain-evidence]");
-  qualify(path.resolve(process.argv[2]), { requireSettings: flags.includes("--require-settings"), retainEvidence: flags.includes("--retain-evidence") }).catch(error => { console.error(error.message); process.exitCode = 1; });
+  if (process.argv.length < 3 || flags.some(flag => !["--require-settings", "--retain-evidence", "--persisted-runtime"].includes(flag)) || new Set(flags).size !== flags.length)
+    throw new Error("Usage: node scripts/qualify-upgrade.js <previous-Core-wheel-directory> [--require-settings] [--retain-evidence] [--persisted-runtime]");
+  qualify(path.resolve(process.argv[2]), { requireSettings: flags.includes("--require-settings"), retainEvidence: flags.includes("--retain-evidence"), persistedRuntime: flags.includes("--persisted-runtime") }).catch(error => { console.error(error.message); process.exitCode = 1; });
 }

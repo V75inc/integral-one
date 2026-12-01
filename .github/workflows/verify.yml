@@ -49,7 +49,7 @@ jobs:
       - run: npm run build:runtime
       - run: npm run build:accounts
       - run: npm run qualify:runtime
-      - run: node scripts/qualify-upgrade.js "$RUNNER_TEMP/previous-core" --require-settings
+      - run: node scripts/qualify-upgrade.js "$RUNNER_TEMP/previous-core" --require-settings --persisted-runtime
         shell: bash
       - name: Package Linux directory
         if: runner.os == 'Linux'

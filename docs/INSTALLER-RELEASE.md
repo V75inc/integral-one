@@ -150,3 +150,22 @@ If a release is broken, stop promoting it as latest and point new installs to a 
 - Signed macOS/Intel/Windows clean-machine installation and the full public download-to-signup path remain unqualified until their actual production assets exist.
 
 Release manifests use schema 2 and bind each installer to its Core version, package index, source wheel hash and channel. Publish TestPyPI candidates as GitHub prereleases, with `install-manifest.json`, bootstrap scripts, `latest-mac.yml` and (when present) `latest.yml` alongside the exact installer files. The workflow prepares this bundle; public release publication remains an explicit action.
+
+### Persisted Core interpreter on replacement
+
+Some earlier installations were upgraded with `integral upgrade`, which retains
+a separate installation-local Python runtime. The reviewed bundled or independent
+One wheel must be explicitly adopted for that home; replacing the app alone is
+not proof that the Core runtime changed. On the next closed-workspace launch, One
+uses Core’s existing exact-wheel upgrade with a cold snapshot and backup, verifies
+the selected version and installation/account identity, then stops its owned trial
+before normal boot. The completed selection receipt prevents repeating the upgrade
+on every launch. An active/unknown/newer runtime or failed recovery blocks boot
+rather than silently selecting an older engine. Keep the retained snapshot and
+old application until data and account continuity are verified.
+
+The native CI upgrade fixture covers an actual persisted interpreter via
+`node scripts/qualify-upgrade.js <previous-wheel-directory> --require-settings --persisted-runtime`.
+It creates and upgrades only a synthetic owner installation and checks records,
+local session, settings, account binding and repeated boot. This is separate from
+production account acceptance and exact signed installer verification.

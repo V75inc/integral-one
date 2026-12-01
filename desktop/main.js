@@ -86,6 +86,7 @@ host = require("@integral/desktop-host").runDesktop({
   updates: { state: updates.snapshot, check: () => updateCenter.resume(), subscribe: updates.subscribe },
   onReady: updates.start,
   beforeBoot: async context => { await accountController().beforeBoot(context); await runtimeUpdates.beforeBoot(context); },
+  expectedCoreVersion: () => app.isPackaged ? runtimeUpdates.currentCore() : undefined,
   beforeWorkspace: ({ runtime }) => prepareProfile(runtime),
   account: {
     profile: () => accountController().accountProfile(),
