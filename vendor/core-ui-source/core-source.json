@@ -1477,6 +1477,6 @@
     "frontend/vitest.config.ts": "1b940263e3e0ed508cd97a15d0580d3f0ce648ba9a0db5f37adf96bf87539227"
   },
   "license_state": "Apache-2.0 Core and One; inherited component grants retained",
-  "source_commit": "9891718d952fed39d4a9f03c237e66090a7f7142",
+  "source_commit": "8944e788db01a47c08dd9e11a1da1e313f67612b",
   "source_tree_sha256": "49eae0e588d76a57fd96f169725e021e82da50fbe96f3686e897440d07c4cdd7"
 }

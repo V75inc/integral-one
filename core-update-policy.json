@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "registry": "testpypi",
+  "registry": "pypi",
   "series": "0.1",
-  "allowPrereleases": true,
+  "allowPrereleases": false,
   "delivery": "qualified-runtime",
   "automaticPublication": true
 }

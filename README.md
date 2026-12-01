@@ -9,29 +9,17 @@ Integral One brings Apps, records and an AI coworker together in a personal desk
 - **One Integral account.** Simple signup today, with shared account identity planned for Integral Business.
 - **Open source.** Apache-2.0, built on [Integral Core](https://github.com/V75inc/integral-core).
 
-> **Release status:** [0.1.8 is available as a signed development preview](https://github.com/V75inc/integral-one/releases/tag/v0.1.8) for Apple Silicon Macs, with Core rc35 from TestPyPI. Installer, native update/automatic restart and real account checks passed. See [signed release qualification](docs/SIGNED-INSTALLER-QUALIFICATION-2026-10-26.md#published-018-development-preview).
-
-> **In development for 0.1.9:** independent qualified Core updates, automatic notifications and a persistent restart action. The published 0.1.8 app needs one desktop upgrade first. See [automatic updates](docs/AUTO-UPDATES.md).
-
 ## Get started
 
-### One command for desktop users
+Use the [official Integral One download page](https://onintegral.ai/one) for the current qualified installers and release notes. The source version 0.1.17 pins [Core 0.1.1 from production PyPI](https://pypi.org/project/integral-core/0.1.1/). A source/version pin is not itself an installer publication; the signed native candidate and public release are separate gates.
 
-The development preview is available now. No Git, Node or Python installation is required for this path. Initial runtime setup and account sign-in need internet.
+- **Apple Silicon Mac, macOS 14+:** the assisted Mac download is signed and notarized. Quit the existing app, keep your workspace backup, and follow the published replacement instructions. A previous persisted Core interpreter is migrated by the reviewed replacement path rather than silently reusing an older engine.
+- **Windows x64:** explicitly labelled development previews are unsigned unless the release notes indicate otherwise. Do not disable OS protection; stable signed Windows distribution and clean-machine acceptance are separate gates.
+- **Intel Mac and Linux:** see [platform readiness](docs/PLATFORM-READINESS.md) for supported scope.
 
-**Apple Silicon Macs, macOS 14+** — paste into Terminal:
+The separately labelled standard Terminal bootstrap remains available from the [download page](https://onintegral.ai/one). It selects a complete qualified release in the requested channel; it does not install an assisted DMG or unsigned Windows preview. First-run setup and account sign-in need internet; local work can continue offline after activation.
 
-```sh
-curl -fsSL https://github.com/V75inc/integral-one/releases/download/v0.1.8/install.sh | /bin/bash -s -- --channel development
-```
-
-The command selects the latest complete development release, verifies it, installs it for your OS account and opens Integral One. Complete signup in the app; first-run runtime setup is automatic. Apple security checks stay enabled. Quit Integral One before reinstalling.
-
-Windows, Intel Mac and Linux installers are not included in this preview. See [platform readiness](docs/PLATFORM-READINESS.md). macOS 14 is the declared minimum; native release acceptance was performed on macOS 15.7.7 arm64.
-
-Development builds use TestPyPI and GitHub prereleases. The [development one-line commands](docs/INSTALL.md#development-release-candidates) select that channel without bypassing publisher verification. Installed builds check their channel automatically and provide **Help → Check for Updates…**; downloading and restarting each require your approval.
-
-See [installation and troubleshooting](docs/INSTALL.md), or download directly from [GitHub Releases](https://github.com/V75inc/integral-one/releases/tag/v0.1.8).
+See [installation and troubleshooting](docs/INSTALL.md), [automatic updates](docs/AUTO-UPDATES.md) and [GitHub Releases](https://github.com/V75inc/integral-one/releases).
 
 ### For contributors
 

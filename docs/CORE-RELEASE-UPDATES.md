@@ -4,7 +4,7 @@
 
 One 0.1.9 introduces a compatible runtime lane. It replaces the earlier requirement to rebuild the entire desktop for every Core publication. Installed One 0.1.8 needs one signed desktop upgrade first. New shell/host features still require signed native installers.
 
-`core-update-policy.json` selects qualified runtime delivery, automatic publication after qualification, TestPyPI development releases and the approved Core 0.1 series. Stable distribution requires a reviewed PyPI policy with prereleases disabled. Only actual non-yanked package publications qualify; a source tag is insufficient.
+`core-update-policy.json` in One 0.1.17 selects qualified runtime delivery, automatic publication after qualification, the production PyPI registry, and the approved Core 0.1 series with prereleases disabled. Earlier development distributions select TestPyPI. The stable Core pin does not establish a complete stable native installer publication. Only actual non-yanked package publications qualify; a source tag is insufficient.
 
 The **Qualify independent Core update** workflow checks every six hours on the default branch. Manual dispatch and `integral-core-published` repository dispatch are also supported. It has no native signing credentials and does not change the desktop version, merge source PRs or rebuild Electron.
 
