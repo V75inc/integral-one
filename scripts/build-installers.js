@@ -44,5 +44,9 @@ if (signed) {
 }
 if (!signed && process.platform === 'win32') args.push('--config.win.signExecutable=false');
 execFileSync(process.execPath, args, { stdio: 'inherit' });
+if (signed && process.platform === 'darwin') {
+  const { version } = require('../package.json');
+  execFileSync(process.execPath, [path.join(__dirname, 'notarize-mac-dmg.js'), path.join(root, `release/integral-one-${version}-mac-${process.arch}.dmg`)], { stdio: 'inherit' });
+}
 execFileSync(process.execPath, [path.join(__dirname, 'inspect-package.js')], { stdio: 'inherit', env: preparationEnv });
 console.log(signed ? 'Signed candidate built. Verify it and create the installer manifest before publication.' : 'Development installer built. It cannot pass the public bootstrap signature/release gates.');
