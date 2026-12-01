@@ -38,6 +38,18 @@ const EMPTY: ThreadSessionStoreState = {
 
 let state: ThreadSessionStoreState = EMPTY;
 const listeners = new Set<() => void>();
+// Full-page and dock renderings share the same conversation session. A
+// completion receipt must likewise have one persistence promise per review.
+const assistantReceipts = new Map<string, Promise<string | null>>();
+export function persistAssistantReceipt(key: string, append: () => Promise<string | null>): Promise<string | null> {
+  const existing = assistantReceipts.get(key);
+  if (existing) return existing;
+  const receipt = Promise.resolve().then(append);
+  assistantReceipts.set(key, receipt);
+  if (assistantReceipts.size > 128) assistantReceipts.delete(assistantReceipts.keys().next().value!);
+  return receipt;
+}
+
 
 function emit(next: ThreadSessionStoreState): void {
   if (next === state) return;
@@ -227,6 +239,7 @@ export function nextLocalId(prefix: string): string {
  * ids make the stale callback a harmless no-op.
  */
 export function __resetThreadSessionStoreForTests(): void {
+  assistantReceipts.clear();
   for (const session of Object.values(state.sessions)) {
     session.abortController?.abort();
   }

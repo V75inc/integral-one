@@ -1,4 +1,5 @@
 export interface User {
+  is_service_identity?: boolean;
   id: string;
   /** Auth / object user id (`o.User...`); matches `author_id` on entries when present. */
   user_id?: string;
@@ -23,10 +24,8 @@ export interface User {
   onboarded_at?: string | null;
   /** True when the account was provisioned with a temporary password. */
   must_change_password?: boolean;
-  /** HR hire flow — public onboarding form the member must complete. */
+  /** Host-provided authenticated assignment for this member. */
   pending_assigned_form?: { url: string } | null;
-  /** @deprecated use pending_assigned_form */
-  pending_onboarding_form?: { url: string } | null;
   /** False until the user completes email verification. Non-blocking — the
    *  app shows a banner but doesn't gate login on this flag. */
   email_verified?: boolean;
@@ -109,6 +108,7 @@ export interface WorkspaceSummary {
 }
 
 export interface App {
+  resident_presentation_permission_eligible?: boolean;
   /** Built-in icon key or inline raster logo. */
   icon?: string;
   installed_package_slug?: string;
@@ -478,7 +478,7 @@ export interface CreateWizardPeriodOption {
 export interface CreateWizardConfig {
   steps: CreateWizardStep[];
   on_create_tool: string;
-  on_create_ids_param: string;
+  on_create_ids_param?: string;
 }
 
 export interface DeclarativeViewConfig {
@@ -524,6 +524,7 @@ export interface TrackAnchorSource {
 }
 
 export interface Track {
+  resident_permission_eligible?: boolean;
   id: string;
   title: string;
   purpose?: string;
@@ -704,6 +705,8 @@ export interface Entry {
   custom_fields?: Record<string, unknown>;
   /** Read-only live projections; never merge into write payloads. */
   read_time_fields?: { values: Record<string, unknown>; status: Record<string, string> };
+  /** Restriction projected by the owning App at the current saved state. */
+  app_record_readonly?: boolean;
   /** Optimistic-concurrency token returned by the record write contract. */
   record_revision?: number;
   /** Effective profile revision under which this record was last written. */

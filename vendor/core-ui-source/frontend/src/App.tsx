@@ -1,9 +1,10 @@
+import { VoiceRouteGuard } from "./features/ai-chat/VoiceRouteGuard";
 import { useHostSessionNotification } from './components/system/useHostSessionNotification';
 import { useDeployment } from './hooks/useDeployment';
 import { AppCatalogRedirect } from './components/apps/AppCatalogRedirect';
 import { HostAccessPage } from './host/access';
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { createRoutesFromElements, useRoutes, Route, Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { AgentiveProvider } from './context/AgentiveContext';
 import { Layout } from './components/layout';
@@ -17,7 +18,7 @@ import {
 } from './components/system';
 import { RequirePlatformAdmin } from './components/admin/RequirePlatformAdmin';
 import { AdminLayout } from './components/admin/AdminLayout';
-import { getRegisteredAdminRoutes } from './host/registry';
+import { getRegisteredAdminRoutes, getRegisteredWorkspaceRoutes } from './host/registry';
 
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })),
@@ -132,21 +133,6 @@ const AIChatPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
-const DocumentTemplateListPage = lazy(() =>
-  import('./features/documents').then(m => ({
-    default: m.DocumentTemplateListPage,
-  })),
-);
-const DocumentTemplateEditorPage = lazy(() =>
-  import('./features/documents').then(m => ({
-    default: m.DocumentTemplateEditorPage,
-  })),
-);
-const TemplateVersionHistoryPage = lazy(() =>
-  import('./features/documents').then(m => ({
-    default: m.TemplateVersionHistoryPage,
-  })),
-);
 const AdminOverviewPage = lazy(() =>
   import('./pages/admin/AdminOverviewPage').then((m) => ({
     default: m.AdminOverviewPage,
@@ -219,6 +205,7 @@ const McpOAuthCallbackPage = lazy(() =>
     default: m.McpOAuthCallbackPage,
   })),
 );
+const GmailOAuthCallbackPage = lazy(() => import('./pages/GmailOAuthCallbackPage'));
 const QuickBooksOAuthCallbackPage = lazy(() =>
   import('./pages/QuickBooksOAuthCallbackPage').then((m) => ({
     default: m.QuickBooksOAuthCallbackPage,
@@ -264,31 +251,16 @@ function SystemConnectivityWatchers() {
   return null;
 }
 
-export default function App() {
+function RoutedPages({ routes }: { routes: RouteObject[] }) { return useRoutes(routes); }
+
+export default function App({ guardVoiceNavigation = false }: { guardVoiceNavigation?: boolean } = {}) {
   // Pathname doubles as the error boundary's reset key: navigating away from a
   // route that threw clears the panel instead of leaving it pinned across the
   // whole app. Found in smoke testing — see AppErrorBoundary.componentDidUpdate.
   const { pathname } = useLocation();
   const { singleUser } = useDeployment();
-  return (
-    <AgentiveProvider>
-    <SystemNotificationsProvider>
-    <SystemConnectivityWatchers />
-    <SystemNotificationBar />
-    {/* Single global squeeze wrapper — pushes every route (public auth
-        pages AND in-app Layout) down when the system bar mounts, so
-        the squeeze animation is consistent app-wide. */}
-    <div
-      className="system-bar-layout"
-      style={{ paddingTop: 'var(--system-bar-h, 0px)' }}
-    >
-    {/* Inside Suspense so a failed lazy() chunk lands here rather than
-        unmounting the app, and inside the provider so the boundary can
-        report through the system bar. Nested under the bar + squeeze
-        wrapper so the chrome survives a route-level crash. */}
-    <AppErrorBoundary scope="routes" resetKey={pathname}>
-    <Suspense fallback={<PageFallback />}>
-    <Routes>
+  const routes = createRoutesFromElements(
+    <>
       <Route path="/login" element={singleUser ? <HostAccessPage /> : <LoginPage />} />
       <Route path="/signup" element={singleUser ? <HostAccessPage /> : <SignupPage />} />
       <Route path="/forgot-password" element={singleUser ? <HostAccessPage /> : <ForgotPasswordPage />} />
@@ -336,6 +308,10 @@ export default function App() {
         }
       />
       <Route
+        path="/connectors/gmail/oauth/callback"
+        element={<RequireAuth><GmailOAuthCallbackPage /></RequireAuth>}
+      />
+      <Route
         path="/connectors/quickbooks/callback"
         element={
           <RequireAuth>
@@ -343,7 +319,7 @@ export default function App() {
           </RequireAuth>
         }
       />
-      <Route path="/" element={
+      <Route id="workspace-shell" path="/" element={
         <RequireAuth><Layout /></RequireAuth>
       }>
         <Route
@@ -370,10 +346,9 @@ export default function App() {
         <Route index element={<MissionControlPage />} />
         <Route path="feed" element={<FeedPage />} />
         <Route path="me/assigned-form" element={<MemberAssignedFormPage />} />
-        <Route
-          path="hr/employee-onboarding"
-          element={<Navigate to="/me/assigned-form" replace />}
-        />
+        {getRegisteredWorkspaceRoutes().map(route => (
+          <Route key={route.path} path={route.path} element={route.element} />
+        ))}
         <Route path="mission-control" element={<Navigate to="/" replace />} />
         {/* B-SHARE-03: /shared retired. Auto-grant of guest membership
             on first cross-workspace share lifts the resource into the
@@ -392,18 +367,6 @@ export default function App() {
           path="workspaces/:workspaceId/members"
           element={<WorkspaceMembersPage />}
         />
-        <Route
-          path="workspaces/:workspaceId/document-templates"
-          element={<DocumentTemplateListPage />}
-        />
-        <Route
-          path="workspaces/:workspaceId/document-templates/:templateId/edit"
-          element={<DocumentTemplateEditorPage />}
-        />
-        <Route
-          path="workspaces/:workspaceId/document-templates/:templateId/versions"
-          element={<TemplateVersionHistoryPage />}
-        />
         <Route path="apps" element={<AppsPage />} />
         <Route path="apps/:appId" element={<AppDetailPage />} />
         <Route path="models" element={<AppCatalogRedirect />} />
@@ -420,7 +383,28 @@ export default function App() {
         <Route path="background-tasks" element={<BackgroundTasksPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    </>
+  );
+  return (
+    <AgentiveProvider>
+    <SystemNotificationsProvider>
+    {guardVoiceNavigation && <VoiceRouteGuard routes={routes} />}
+    <SystemConnectivityWatchers />
+    <SystemNotificationBar />
+    {/* Single global squeeze wrapper — pushes every route (public auth
+        pages AND in-app Layout) down when the system bar mounts, so
+        the squeeze animation is consistent app-wide. */}
+    <div
+      className="system-bar-layout"
+      style={{ paddingTop: 'var(--system-bar-h, 0px)' }}
+    >
+    {/* Inside Suspense so a failed lazy() chunk lands here rather than
+        unmounting the app, and inside the provider so the boundary can
+        report through the system bar. Nested under the bar + squeeze
+        wrapper so the chrome survives a route-level crash. */}
+    <AppErrorBoundary scope="routes" resetKey={pathname}>
+    <Suspense fallback={<PageFallback />}>
+    <RoutedPages routes={routes} />
     </Suspense>
     </AppErrorBoundary>
     </div>

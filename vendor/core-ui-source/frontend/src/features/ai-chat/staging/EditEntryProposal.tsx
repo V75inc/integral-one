@@ -13,9 +13,10 @@ import { errorMessageFromAxios } from '../../../api/helpers';
 const NO_TRACKS: Track[] = [];
 
 /** Shared by the chat sheet, expanded review and approvals inbox. */
-export function EditEntryProposal({ token, disabled = false, onRevised }: {
+export function EditEntryProposal({ token, disabled = false, inline = false, onRevised }: {
   token: string;
   disabled?: boolean;
+  inline?: boolean;
   onRevised?: (staged: StagedChange) => void;
 }) {
   const { showToast } = useToast();
@@ -38,11 +39,7 @@ export function EditEntryProposal({ token, disabled = false, onRevised }: {
       setLoading(false);
     }
   };
-  return <>
-    <Button type="button" size="sm" variant="ghost" disabled={disabled || loading} onClick={() => void load()}>
-      <Pencil size={13} aria-hidden /> {loading ? 'Opening…' : 'Edit records'}
-    </Button>
-    <Modal open={open} onClose={() => { if (!saving) setOpen(false); }} title="Edit proposed record" width="max-w-dialog-wide">
+  const form = <>
       {entries.length > 1 ? <div className="px-5 pt-4">
         <label className="flex flex-col gap-1">
           <Text variant="label">Record to edit</Text>
@@ -64,7 +61,14 @@ export function EditEntryProposal({ token, disabled = false, onRevised }: {
           setSaving(false);
         }
       }} /> : null}
-    </Modal>
+  </>;
+  return <>
+    <Button type="button" size="sm" variant="ghost" disabled={disabled || loading} onClick={() => void load()}>
+      <Pencil size={13} aria-hidden /> {loading ? 'Opening…' : 'Edit records'}
+    </Button>
+    {inline ? open && <section aria-label="Edit proposed record">{form}</section> : (
+      <Modal open={open} onClose={() => { if (!saving) setOpen(false); }} title="Edit proposed record" width="max-w-dialog-wide">{form}</Modal>
+    )}
   </>;
 }
 

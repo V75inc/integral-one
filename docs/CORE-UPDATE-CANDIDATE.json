@@ -1,9 +1,9 @@
 {
-  "core_version": "0.1.1rc66",
-  "one_version": "0.1.14",
-  "core_commit": "3a6688d3234bc652c3a75b84c2451332a29db577",
+  "core_version": "0.1.1rc67",
+  "one_version": "0.1.15",
+  "core_commit": "1c658b00ab6679a796bf045c5a0dbccbd5d9d0a9",
   "registry": "testpypi",
-  "wheel_sha256": "bf6768186832a3c6fe26f120831098321640eece346f55c589c70ca4880e1f46",
+  "wheel_sha256": "6e70b8d60cd89e977bbc730bf7c8dcd209ce9a6706a5bdc25e191c71b2325136",
   "automatic_publication": false,
   "delivery": "qualified-one-release"
 }

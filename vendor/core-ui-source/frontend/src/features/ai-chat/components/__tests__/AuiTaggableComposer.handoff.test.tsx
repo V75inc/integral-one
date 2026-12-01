@@ -67,6 +67,62 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('contextual composer draft handoff', () => {
+  it('submits the visible review reply when an earlier turn clears the runtime composer', async () => {
+    state.ready = true;
+    state.thread = 'thread';
+    const reply = vi.fn().mockResolvedValue({ handled: true, message: 'Rejected.' });
+    render(<AuiTaggableComposer reviewedProposalId="current" onReviewReply={reply} />);
+    const input = screen.getByLabelText('Message input');
+    fireEvent.change(input, { target: { value: 'No' } });
+    state.text = '';
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    expect(reply).toHaveBeenCalledWith('current', 'No');
+    expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pre-existing draft out of the normal message and decision paths', async () => {
+    state.ready = true;
+    state.thread = 'thread';
+    state.text = 'Not yet';
+    const reply = vi.fn();
+    const view = render(<AuiTaggableComposer onReviewReply={reply} />);
+    view.rerender(<AuiTaggableComposer reviewedProposalId="new" onReviewReply={reply} />);
+    await act(async () => fireEvent.keyDown(screen.getByLabelText('Message input'), { key: 'Enter' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Clear it and type your reply');
+    expect(state.send).not.toHaveBeenCalled();
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it('submits a direct reply for the proposal displayed when the draft began', async () => {
+    state.ready = true;
+    state.thread = 'thread';
+    const reply = vi.fn().mockResolvedValue({ handled: true, message: 'The proposal was approved and applied.' });
+    const view = render(<AuiTaggableComposer reviewedProposalId="first" onReviewReply={reply} />);
+    const input = screen.getByLabelText('Message input');
+    fireEvent.change(input, { target: { value: 'Y' } });
+    state.text = 'Y';
+    view.rerender(<AuiTaggableComposer reviewedProposalId="second" onReviewReply={reply} />);
+    fireEvent.change(input, { target: { value: 'Yes' } });
+    state.text = 'Yes';
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    expect(reply).toHaveBeenCalledWith('first', 'Yes');
+    expect(state.send).not.toHaveBeenCalled();
+    expect(screen.queryByText('The proposal was approved and applied.')).not.toBeInTheDocument();
+    expect(state.setText).toHaveBeenLastCalledWith('');
+  });
+
+  it('shows actionable feedback when the review decision cannot be verified', async () => {
+    state.thread = 'thread';
+    const message = 'I could not verify the decision. Check the proposal’s current status.';
+    const reply = vi.fn().mockResolvedValue({ handled: true, message, error_code: 'decision_unverified' });
+    render(<AuiTaggableComposer reviewedProposalId="current" onReviewReply={reply} />);
+    const input = screen.getByLabelText('Message input');
+    fireEvent.change(input, { target: { value: 'Yes' } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(state.send).not.toHaveBeenCalled();
+  });
+
   it('checks the final dictated text before sending', async () => {
     state.ready = true;
     state.text = 'A short draft';

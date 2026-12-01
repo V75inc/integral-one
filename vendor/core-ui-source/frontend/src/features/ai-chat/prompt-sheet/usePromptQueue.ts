@@ -11,10 +11,12 @@ import {
   resolvePromptQuestion,
   revokeStagingToken,
 } from '../../../api/agentive';
-import { useConfirm } from '../../../context/ConfirmContext';
+import { aiChatApi } from '../../../api/aiChat';
 import { invalidateAfterAgentWrite } from '../../../services/graphMutationInvalidation';
 import { useChatActivity } from '../AIChatSurface';
 import type { PromptItem, PromptQueue } from './types';
+
+type ReceiptEpisode = { opened_at?: string | null; item_ids: string[] };
 
 export async function resumeIfNeeded(
   threadRuntime: ReturnType<typeof useThreadRuntime> | null,
@@ -49,7 +51,7 @@ export function usePromptQueue() {
   const { activeThreadId, appendAssistantNote, isThreadStreaming } =
     useChatActivity();
   const threadRuntime = useThreadRuntime();
-  const confirm = useConfirm();
+  const [strongReviewToken, setStrongReviewToken] = useState<string>();
   const queryClient = useQueryClient();
   const [queue, setQueue] = useState<PromptQueue | null>(null);
   const [open, setOpen] = useState(false);
@@ -70,6 +72,7 @@ export function usePromptQueue() {
     resumeText: string;
     resultQueue?: PromptQueue;
     resumeRequired: boolean;
+    receiptEpisode?: ReceiptEpisode | null;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +87,7 @@ export function usePromptQueue() {
   const retryAt = useRef(0);
   const failures = useRef(0);
 
-  const resumeOnce = useCallback((threadId: string, text: string | null | undefined, resultQueue?: PromptQueue, resumeRequired = true) => {
+  const resumeOnce = useCallback((threadId: string, text: string | null | undefined, resultQueue?: PromptQueue, resumeRequired = true, receiptEpisode?: ReceiptEpisode | null) => {
     if (!text || live.current.activeThreadId !== threadId) return;
     if (live.current.isThreadStreaming(threadId)) {
       // A clear chat approval is applied before its ordinary native turn
@@ -94,7 +97,7 @@ export function usePromptQueue() {
       // poll permanently drops the continuation.
       // A passive observation must not replace an explicit continuation.
       if (pendingResumeRef.current?.threadId === threadId && pendingResumeRef.current.resumeRequired && !resumeRequired) return;
-      pendingResumeRef.current = { threadId, resumeText: text, resultQueue, resumeRequired };
+      pendingResumeRef.current = { threadId, resumeText: text, resultQueue, resumeRequired, receiptEpisode };
       return;
     }
     pendingResumeRef.current = null;
@@ -103,7 +106,8 @@ export function usePromptQueue() {
     // Deduplicate one resolved review, not identical wording across new reviews.
     // Readback links can improve between the completion event and the action
     // response. Their wording must not create a second receipt for one review.
-    const key = JSON.stringify([threadId, episode?.opened_at, episode?.items.map((item) => item.id), episode?.items.length ? undefined : text]);
+    const itemIds = receiptEpisode?.item_ids ?? episode?.items.map(item => item.id);
+    const key = JSON.stringify([threadId, receiptEpisode?.opened_at ?? episode?.opened_at, itemIds?.slice().sort(), itemIds?.length ? undefined : text]);
     if (resumeRequired && resumedRefreshes.current.has(key)) return;
     if (resumeRequired) resumedRefreshes.current.add(key);
     if (resumedRefreshes.current.size > 64) resumedRefreshes.current.delete(resumedRefreshes.current.values().next().value!);
@@ -112,7 +116,7 @@ export function usePromptQueue() {
     let note = reviewNotes.current.get(key);
     if (!note) {
       const appendNote = live.current.appendAssistantNote;
-      note = Promise.resolve().then(() => appendNote(text));
+      note = Promise.resolve().then(() => appendNote(text, key));
       reviewNotes.current.set(key, note);
       if (reviewNotes.current.size > 64) reviewNotes.current.delete(reviewNotes.current.keys().next().value!);
     }
@@ -141,7 +145,7 @@ export function usePromptQueue() {
       setRefreshError(null);
       if (!res.open) {
         // Refreshing or reopening observes status; it never authorizes a model run.
-        resumeOnce(threadId, res.resume_text, res.queue as unknown as PromptQueue, false);
+        resumeOnce(threadId, res.resume_text, res.queue as unknown as PromptQueue, false, res.receipt_episode);
         setQueue(null);
         setOpen(false);
         return;
@@ -233,12 +237,37 @@ export function usePromptQueue() {
       return;
     }
     if (isThreadStreaming(pending.threadId)) return;
-    resumeOnce(pending.threadId, pending.resumeText, pending.resultQueue, pending.resumeRequired);
+    resumeOnce(pending.threadId, pending.resumeText, pending.resultQueue, pending.resumeRequired, pending.receiptEpisode);
   }, [activeThreadId, isThreadStreaming, resumeOnce]);
 
   const scopeCurrent = queueScope === activeThreadId;
   const items = scopeCurrent ? queue?.items ?? [] : [];
   const current: PromptItem | null = items[index] ?? null;
+
+  useEffect(() => { setStrongReviewToken(undefined); }, [activeThreadId, current?.id]);
+
+  const replyToReview = useCallback(async (token: string, text: string) => {
+    if (!activeThreadId || !scopeCurrent || current?.kind !== 'staged_write' || current.token !== token) {
+      return { handled: true, error_code: 'pending_item_changed', message: 'The review changed. Read the current proposal before deciding.' };
+    }
+    const result = await aiChatApi.replyToReview(activeThreadId, token, text);
+    if (result.handled) {
+      if (result.error_code === 'strong_confirmation_required' && live.current.activeThreadId === activeThreadId) {
+        setStrongReviewToken(token);
+      }
+      window.dispatchEvent(new CustomEvent('integral:staging-state-changed', {
+        detail: { token, state: result.state },
+      }));
+      if (result.state === 'consumed') {
+        await invalidateAfterAgentWrite(queryClient, { staged: {
+          kind: current.write_kind ?? '',
+          diff_machine: current.diff_machine && typeof current.diff_machine === 'object' && !Array.isArray(current.diff_machine)
+            ? current.diff_machine as Record<string, unknown> : {},
+        } });
+      }
+    }
+    return result;
+  }, [activeThreadId, scopeCurrent, current, queryClient]);
 
   const applyQueueResult = useCallback(
     (res: {
@@ -306,7 +335,7 @@ export function usePromptQueue() {
   }, [activeThreadId, applyQueueResult, busy, current]);
 
   const approveWrite = useCallback(
-    async () => {
+    async (confirmedToken?: string) => {
       if (!activeThreadId || !current || current.kind !== 'staged_write' || busy)
         return;
       setBusy(true);
@@ -321,17 +350,15 @@ export function usePromptQueue() {
         }
         const requiresStrongConfirmation =
           staged.requires_strong_confirmation;
-        const strongConfirmation = requiresStrongConfirmation
-          ? await confirm({
-              title: 'Confirm high-impact change',
-              message:
-                'Review the affected records, access, or structure, then confirm this exact action: ' +
-                (current.summary || 'Staged change'),
-              confirmLabel: 'Confirm change',
-              variant: 'danger',
-            })
-          : false;
-        if (requiresStrongConfirmation && !strongConfirmation) return;
+        const currentOffer = live.current.queue?.items.find(item => item.id === current.id);
+        if (live.current.activeThreadId !== activeThreadId || currentOffer?.kind !== 'staged_write' ||
+            currentOffer.token !== current.token || currentOffer.status !== 'pending') return;
+        const strongConfirmation = requiresStrongConfirmation && confirmedToken === current.token && strongReviewToken === current.token;
+        if (requiresStrongConfirmation && !strongConfirmation) {
+          setStrongReviewToken(current.token);
+          return;
+        }
+        setStrongReviewToken(undefined);
         const blessRes = await blessStagingToken(current.token, {
           strongConfirmation,
         });
@@ -413,7 +440,7 @@ export function usePromptQueue() {
         setBusy(false);
       }
     },
-    [activeThreadId, applyQueueResult, busy, confirm, current, queryClient],
+    [activeThreadId, applyQueueResult, busy, strongReviewToken, current, queryClient],
   );
 
   const rejectWrite = useCallback(async () => {
@@ -465,6 +492,7 @@ export function usePromptQueue() {
   );
 
   return {
+    threadId: activeThreadId,
     open: scopeCurrent && open,
     queue: scopeCurrent ? queue : null,
     current,
@@ -476,6 +504,9 @@ export function usePromptQueue() {
     answerQuestion,
     skipQuestion,
     approveWrite,
+    strongReviewToken,
+    cancelStrongReview: () => setStrongReviewToken(undefined),
+    replyToReview,
     rejectWrite,
     cancelAll,
   };

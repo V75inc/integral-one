@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { StagedChange } from './types';
+import type { StagedChange, StagedOperation } from './types';
 import { appPath, entryPath, trackPath } from '../../../utils/resourcePaths';
 import {
   peekLastActiveChatThreadId,
@@ -45,7 +45,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function stagedOp(staged: StagedChange): string {
+function stagedOp(staged: StagedOperation): string {
   const diff = asRecord(staged.diff_machine);
   return String(diff?.op || staged.kind || '');
 }
@@ -146,7 +146,7 @@ function createdRefFromResult(
 /** Pull navigation ids from bless / fallback execute payloads. */
 function extractLegacyConsumedNav(
   executeResult: unknown,
-  staged: StagedChange,
+  staged: StagedOperation,
 ): ConsumedNav {
   const diff = asRecord(staged.diff_machine);
   const op = stagedOp(staged);
@@ -195,7 +195,7 @@ function extractLegacyConsumedNav(
   };
 }
 
-export function extractConsumedNav(executeResult: unknown, staged: StagedChange): ConsumedNav {
+export function extractConsumedNav(executeResult: unknown, staged: StagedOperation): ConsumedNav {
   const nav = extractLegacyConsumedNav(executeResult, staged);
   const links = asRecord(executeResult)?.result_links;
   if (Array.isArray(links)) nav.resultLinks = links.filter((item): item is ResultLink => {
@@ -237,6 +237,7 @@ function CreatedNavLink({
         if (entryId && stagingToken) stashEntryUndoToken(entryId, stagingToken);
         requestOpenCompanionChat({
           threadId: peekLastActiveChatThreadId(),
+          navigating: true,
         });
       }}
     >
