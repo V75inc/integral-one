@@ -1,7 +1,7 @@
 {
   "contract_version": 1,
   "product": "integral-one",
-  "product_version": "0.1.16",
+  "product_version": "0.1.17",
   "mode": "local",
   "desktop_host": {
     "version": "0.1.7-dev.20",
@@ -9,14 +9,14 @@
     "sha256": "4108f00417c59859da20e79b2bea183f6006882e0d1ba91dce92f4544e0c8aa5"
   },
   "core": {
-    "version": "0.1.1rc69",
-    "source_commit": "9891718d952fed39d4a9f03c237e66090a7f7142",
+    "version": "0.1.1",
+    "source_commit": "8944e788db01a47c08dd9e11a1da1e313f67612b",
     "source_state": "Published wheel matches exact Core release tag; consumer qualification required",
     "desktop_contract_version": 1,
-    "wheel_sha256": "f5ffd2203ce52d02d3a50110b324b200300e9d76a2e97def51f35704d46327cb",
-    "wheel_filename": "integral_core-0.1.1rc69-py3-none-any.whl",
-    "ui_manifest_sha256": "d6a6a6d75a0cfe6d2272913cdd51df75c8a13a8e6ac61e7c499463ad779e9e6e",
-    "base_wheel": "vendor/core-runtime/integral_core-0.1.1rc69-py3-none-any.whl",
+    "wheel_sha256": "cda9e0dbac9353c0d314328a91e2af73e6357017ad667ae82e892270e2ca2e58",
+    "wheel_filename": "integral_core-0.1.1-py3-none-any.whl",
+    "ui_manifest_sha256": "b360d337515a70c71689b35c27c69406b0ba44a6f0fb7800610b4d5241fa9b2d",
+    "base_wheel": "vendor/core-runtime/integral_core-0.1.1-py3-none-any.whl",
     "runtime_contract_version": 1,
     "runtime_preset": "local"
   },

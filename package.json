@@ -1,10 +1,10 @@
 {
   "name": "integral-one",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "integralOneUpdates": {
     "enabled": true,
-    "channel": "development"
+    "channel": "stable"
   },
   "license": "Apache-2.0",
   "description": "Integral One \u2014 local, single-owner desktop built on Apache-licensed Integral Core",

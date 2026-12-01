@@ -2,33 +2,23 @@
 
 **For desktop users. No Git, Node.js, Python or package manager required.**
 
-The signed and notarized [0.1.8 development preview](https://github.com/V75inc/integral-one/releases/tag/v0.1.8) is available for Apple Silicon Macs. It includes Core rc35 from TestPyPI and uses the development update channel. A stable/latest release and Windows installer are not available. `npm run setup` is the contributor setup command.
+Use the [official Integral One download page](https://onintegral.ai/one) for the latest published installer availability and channel labels. The source version 0.1.17 pins production [Integral Core 0.1.1](https://pypi.org/project/integral-core/0.1.1/); native installer publication and signed acceptance remain separate. `npm run setup` is contributor setup, not a user installer.
 
 ## macOS — Apple Silicon, macOS 14 or newer
 
-Download the Mac disk image from the [Integral One download page](https://onintegral.ai/one). Open the image and drag **Integral One** onto **Applications**. Eject the image, then open Integral One from Applications.
+Quit Integral One, retain a current workspace backup and download the signed, notarized assisted Mac disk image from the download page. Open the image, drag **Integral One** to **Applications**, eject the image, then open Integral One. Do not remove the old data directory. If a previous Core upgrade retained a different interpreter, the reviewed replacement path adopts the exact selected wheel with a cold backup and verifies the installation/account identity before normal boot. See [installer migration](INSTALLER-RELEASE.md#persisted-core-interpreter-on-replacement).
 
-For a Terminal installation, paste this line and press Return:
+The separately labelled standard Terminal bootstrap is pinned to the complete 0.1.13 distribution and selects a complete release in its requested channel:
 
 ```sh
-curl -fsSL https://github.com/V75inc/integral-one/releases/download/v0.1.8/install.sh | /bin/bash -s -- --channel development
+curl -fsSL https://github.com/V75inc/integral-one/releases/download/v0.1.13/install.sh | /bin/bash -s -- --channel development
 ```
 
-Intel Macs are not supported by the current Core runtime. See [platform readiness](PLATFORM-READINESS.md).
+It does not select the assisted DMG channel. The bootstrap verifies publisher and checksum, makes no security-setting changes, and installs for the OS account. Intel Mac coverage is listed in [platform readiness](PLATFORM-READINESS.md).
 
-The installer detects your Mac, selects the latest complete development release, downloads the matching application, checks the release checksum and Apple publisher/notarization acceptance, installs into **Applications in your home folder**, then opens Integral One. It does not use sudo or alter macOS security settings. Quit a running Integral One before updating. Initial runtime setup downloads managed Python automatically. Native acceptance was performed on macOS 15.7.7 arm64; macOS 14 is the declared support floor.
+## Windows — x64 development preview
 
-## Windows — x64 (later release)
-
-Windows is prepared but will not be included in the initial macOS launch. Its trusted signing certificate and clean-machine qualification are still outstanding. This does not block the Mac installer.
-
-Open **PowerShell** as your normal user, paste this line and press Enter:
-
-```powershell
-irm https://github.com/V75inc/integral-one/releases/latest/download/install.ps1 | iex
-```
-
-The installer downloads the Windows installer, checks its checksum and Authenticode publisher signature, installs for your Windows account, creates shortcuts and opens Integral One. It does not change execution policy, disable certificate validation or delete workspace data. Windows ARM64 and Linux are not yet qualified by this bootstrap.
+Use the Windows link explicitly labelled development preview on the download page. The unsigned preview is not equivalent to a signed stable Windows installer; keep OS protections enabled. A complete Authenticode-signed standard distribution and independent interactive clean-machine acceptance remain separate gates. Do not use the stable Terminal/PowerShell bootstrap for an unsigned preview. Windows ARM64 and Linux are not qualified desktop installer targets.
 
 ## Finish in the app
 
@@ -38,14 +28,14 @@ Your files and records stay on your computer. Hosted AI requests send the necess
 
 ## Prefer a download button?
 
-Download the [signed Apple Silicon ZIP](https://github.com/V75inc/integral-one/releases/download/v0.1.8/integral-one-0.1.8-mac-arm64.zip), extract it and move Integral One to your Applications folder, or use the command above. You may download and inspect `install.sh` before running it. No release asset should ask you to disable OS security protections.
+Use the [official download page](https://onintegral.ai/one) and select the signed Mac installer, or use the separately labelled standard bootstrap above. You may download and inspect `install.sh` before running it. No release asset should ask you to disable OS security protections.
 
 Read [Privacy](../PRIVACY.md) and the [Code signing policy](../CODE_SIGNING.md).
 SignPath Foundation signing is being investigated; no approval is claimed.
 
 ## If installation stops
 
-- **No release available:** check the selected channel and your connection. This preview needs `--channel development`; a stable/latest release has not been published.
+- **No release available:** check the selected channel and your connection. The standard development bootstrap needs `--channel development`; assisted previews and unsigned installers are not complete standard releases.
 - **Quit Integral One:** close the running app and repeat the command.
 - **Checksum or signature failure:** stop and [report the problem](https://github.com/V75inc/integral-one/issues/new/choose). Nothing should require bypassing the check.
 - **Existing installation needs recovery:** keep the data directory and contact a maintainer. Do not delete records or encryption keys to reinstall.
@@ -54,16 +44,4 @@ The bootstrap replaces application files only. It does not provide a workspace b
 
 ## Development release candidates
 
-Development installers follow TestPyPI Core releases and are published as GitHub prereleases. The published Mac bootstrap selects the latest complete candidate in that channel:
-
-```sh
-curl -fsSL https://github.com/V75inc/integral-one/releases/download/v0.1.8/install.sh | /bin/bash -s -- --channel development
-```
-
-The following Windows command is prepared for a future qualified Windows release; it cannot install the Mac-only 0.1.8 preview:
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/V75inc/integral-one/main/install/install.ps1))) -Channel development
-```
-
-Use `--check` on macOS or `-Check` on Windows to inspect availability without downloading or installing an application. Both channels verify the installer's Core pin against the selected package index, then retain native publisher and checksum checks. A development channel does not bypass signing. The app checks that channel automatically and offers **Help → Check for Updates…** for a manual check. Download and restart each require your approval.
+The development channel uses TestPyPI Core releases and complete GitHub prereleases; the stable Core policy selects only production PyPI final releases. The standard bootstrap above can inspect availability with `--check` without installing anything. Assisted Mac and Windows development previews are direct downloads, not standard channel manifests. Both channels require publisher and checksum verification; a development channel does not bypass signing. Installed apps check their configured update channel and offer **Help → Check for Updates…**. Download and restart require your approval.
