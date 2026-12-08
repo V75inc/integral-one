@@ -45,11 +45,16 @@ async function recoverableSetup({ window, ipcMain, clipboard, start, version }) 
   try {
     while (!window.isDestroyed()) {
       stage = 'Checking workspace components…';
-      send({ status: stage });
+      send({ status: stage, completed: 0, total: 4 });
       try {
-        return await start(status => {
+        let completed = 0;
+        return await start((status, progress) => {
           stage = status;
-          send({ status });
+          if (progress?.total === 4 && Number.isInteger(progress.completed) &&
+              progress.completed >= completed && progress.completed <= 4) {
+            completed = progress.completed;
+          }
+          send({ status, completed, total: 4 });
         });
       } catch (error) {
         const message = startupFailure(error);

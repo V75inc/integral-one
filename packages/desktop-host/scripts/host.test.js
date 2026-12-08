@@ -62,10 +62,10 @@ test('remote host starts no local runtime and exposes no local preload or sessio
   assert.equal(event.blocked,true);
 });
 
-async function localFixture({owned = true, stop = async () => ({state:'stopped'}), platform = 'darwin', windowsTitleBar = false, loadingScreen, startupMessage, beforeWorkspace, updates, workspacePreload} = {}) {
+async function localFixture({owned = true, stop = async () => ({state:'stopped'}), platform = 'darwin', windowsTitleBar = false, loadingScreen, startupMessage, beforeWorkspace, updates, workspacePreload, prewarmLocalRuntime = false, existingInstall = false, pendingUpdates = false, prepareBundledCore, beforeBoot, beforeStart, packaged = false, expectedCoreVersion, recoverableSetup} = {}) {
   const app = new EventEmitter(), stops = [], menus = [], windows = [], handlers = {};
   let boot, quit = 0, ready = 0, builtMenu = null;
-  Object.assign(app, {setName(){}, commandLine:{hasSwitch:()=>true}, getPath:()=>'/task/one',
+  Object.assign(app, {isPackaged: packaged, setName(){}, commandLine:{hasSwitch:()=>true}, getPath:()=>'/task/one', getVersion:()=> '0.1.17',
     requestSingleInstanceLock:()=>true, quit:()=>{quit++;},
     whenReady:()=>({then:fn=>{boot=fn;return {catch(){}};}})});
   class Window extends EventEmitter {
@@ -105,17 +105,19 @@ async function localFixture({owned = true, stop = async () => ({state:'stopped'}
   const module = {exports:{}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../lib/host.js'),'utf8'), {
     module, __dirname:path.join(__dirname,'../lib'), URL,
-    process:{argv:['electron','main'],env:{},platform},
+    process:{argv:['electron','main'],env:{},platform,resourcesPath:'/task/resources'},
     require:id=>{
       if(id==='electron')return electron;
-      if(id==='node:fs')return {mkdirSync(){},chmodSync(){}};
-      if(id==='./core-runtime')return {startCore:async ({onProgress})=>{if(startupMessage)onProgress(startupMessage);return runtime;},runCli:async (cli,args)=>{stops.push({cli,args});return stop();}};
+      if(id==='node:path')return platform==='win32'?path.win32:path.posix;
+      if(id==='node:fs')return {mkdirSync(){},chmodSync(){},existsSync:file=>path.win32.basename(file)==='core' ? existingInstall : path.win32.basename(file)==='runtime-updates' ? pendingUpdates : false};
+      if(id==='./core-runtime')return {prepareBundledCore,startCore:async ({onProgress,expectedVersion})=>{await beforeStart?.(expectedVersion);if(startupMessage)onProgress(startupMessage);return runtime;},runCli:async (cli,args)=>{stops.push({cli,args});return stop();}};
+      if(id==='./setup-window' && recoverableSetup)return {recoverableSetup};
       if(id==='./theme-icons')return {createThemeIcons:()=>({start(){},current:()=>null})};
       if(id==='./permissions')return {createPermissions:()=>({})};
       return require(id.startsWith('./')?path.join(__dirname,'../lib',id):id);
     },
   });
-  const control = module.exports.runDesktop({mode:'local',windowsTitleBar,loadingScreen,updates,workspacePreload,helpMenuItems:[{label:'Check for Updates…'}],onReady:()=>{ready++;},beforeWorkspace:async context=>{await beforeWorkspace?.({...context,windows});}});
+  const control = module.exports.runDesktop({mode:'local',windowsTitleBar,loadingScreen,updates,workspacePreload,prewarmLocalRuntime,beforeBoot,expectedCoreVersion,helpMenuItems:[{label:'Check for Updates…'}],onReady:()=>{ready++;},beforeWorkspace:async context=>{await beforeWorkspace?.({...context,windows});}});
   await boot();
   return {control,app,runtime,stops,menus,windows,handlers,ready,quit:()=>quit};
 }
@@ -259,4 +261,65 @@ test('trusted local distribution preload retains the sandbox and context isolati
   assert.equal(preferences.sandbox,true);
   assert.equal(preferences.contextIsolation,true);
   assert.equal(preferences.nodeIntegration,false);
+});
+
+test('fresh packaged setup overlaps account sign-in, then serializes Core startup', async () => {
+  const order = [];
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const result = localFixture({
+    packaged: true, prewarmLocalRuntime: true,
+    prepareBundledCore: ({resources}) => {
+      assert.equal(resources, '/task/resources'); order.push('prewarm-start');
+      return {result: pending, cancel: () => order.push('cancel')};
+    },
+    beforeBoot: async () => { order.push('account-setup'); },
+    beforeStart: async () => { order.push('actual-start'); },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, ['prewarm-start', 'account-setup']);
+  finish(true);
+  await result;
+  assert.deepEqual(order, ['prewarm-start', 'account-setup', 'actual-start']);
+});
+test('existing home or pending runtime updates skip dependency prewarm', async () => {
+  for (const platform of ['darwin', 'win32']) for (const fixture of [{existingInstall: true}, {pendingUpdates: true}, {packaged: false}]) {
+    let started = 0;
+    await localFixture({platform, packaged: true, prewarmLocalRuntime: true, ...fixture,
+      prepareBundledCore: () => assert.fail('Not a fresh package'), beforeStart: () => { started++; }});
+    assert.equal(started, 1);
+  }
+});
+test('a failed dependency prewarm never prevents ordinary verified startup', async () => {
+  let started = 0;
+  await localFixture({packaged: true, prewarmLocalRuntime: true,
+    prepareBundledCore: () => ({result: Promise.resolve(false), cancel(){}}),
+    beforeStart: () => { started++; }});
+  assert.equal(started, 1);
+});
+
+test('account setup failure cancels an outstanding dependency prewarm', async () => {
+  let cancelled = 0;
+  await assert.rejects(localFixture({
+    packaged: true, prewarmLocalRuntime: true,
+    prepareBundledCore: () => ({result: new Promise(() => {}), cancel: () => { cancelled++; }}),
+    beforeBoot: async () => { throw new Error('Account setup cancelled'); },
+    beforeStart: () => assert.fail('Account failure must not start Core'),
+  }), /Account setup cancelled/);
+  assert.equal(cancelled, 1);
+});
+
+test('selected Core version survives both ordinary and recoverable startup after prewarm', async () => {
+  for (const recovery of [false, true]) {
+    let version;
+    await localFixture({
+      packaged: true, prewarmLocalRuntime: true,
+      prepareBundledCore: () => ({result: Promise.resolve(true), cancel(){}}),
+      expectedCoreVersion: () => '0.1.1',
+      loadingScreen: recovery ? {recovery:true} : undefined,
+      recoverableSetup: async ({start}) => start(() => {}),
+      beforeStart: (expected) => { version = expected; },
+    });
+    assert.equal(version, '0.1.1');
+  }
 });

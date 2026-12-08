@@ -25,10 +25,14 @@ test('failed setup stays open, copies a safe summary, and retries the same launc
     clipboard: { writeText: text => { copied = text; } },
     version: '0.1.10',
     start: async report => {
-      report('Downloading workspace components...');
+      report('Downloading workspace components...', {completed: 0, total: 4});
+      report('Preparing local database...', {completed: 1, total: 4});
       if (++launches === 1) {
         throw Object.assign(new Error('Failed to download https://example.invalid/?token=secret'), { exitCode: 2 });
       }
+      report('Starting workspace...', {completed: 2, total: 4});
+      report('Checking readiness...', {completed: 3, total: 4});
+      report('Ready', {completed: 4, total: 4});
       return { owned: true };
     },
   });
@@ -44,5 +48,6 @@ test('failed setup stays open, copies a safe summary, and retries the same launc
   assert.equal(action(caller, 'retry'), false);
   assert.deepEqual(await done, { owned: true });
   assert.equal(launches, 2);
+  assert.deepEqual(states.filter(s => !s.message).map(s => s.completed), [0, 0, 1, 0, 0, 1, 2, 3, 4]);
   assert.equal(action, undefined);
 });

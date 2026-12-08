@@ -101,6 +101,7 @@ function App() {
       );
   }, []);
   const returning = Boolean(context?.returning);
+  const recoveryNeeded = Boolean(context?.recoveryNeeded);
   return (
     <main className="account-page">
       <div className="account-titlebar" aria-hidden="true" />
@@ -111,9 +112,11 @@ function App() {
             Integral <span className="edition">| one</span>
           </span>
         </div>
-        <h1>{returning ? "Welcome back" : "Create your account"}</h1>
+        <h1>{recoveryNeeded ? "Recover local setup" : returning ? "Welcome back" : "Create your account"}</h1>
         <p className="subtitle">
-          {returning
+          {recoveryNeeded
+            ? "Your existing files are preserved."
+            : returning
             ? "Sign in to Integral One."
             : "Get started with Integral One."}
         </p>
@@ -128,15 +131,21 @@ function App() {
           </p>
         ) : (
           <>
-            {context.stateError && (
-              <p className="error" role="alert">
-                Your local signup record needs recovery. It has been preserved.
-              </p>
+            {recoveryNeeded && (
+              <div className="browser-handoff" role="status">
+                <p className="error" role="alert">
+                  Your local account setup record could not be verified. It has been preserved.
+                </p>
+                <p>Reinstalling the application or signing in again does not repair an unverified local record.</p>
+                <p>Do not delete your workspace or setup files. Contact support@v75inc.com for a reviewed recovery. Do not send account secrets or setup files.</p>
+              </div>
             )}
-            {context.configured ? (
-              <ConfiguredSignIn linkedAccount={context.linkedAccount} />
-            ) : (
-              <UnconfiguredPreview />
+            {!recoveryNeeded && (
+              context.configured ? (
+                <ConfiguredSignIn linkedAccount={context.linkedAccount} />
+              ) : (
+                <UnconfiguredPreview />
+              )
             )}
             {context.canContinueOffline && (
               <button
@@ -191,12 +200,12 @@ function App() {
         context.existingData &&
         (!context.returning || context.recoveryNeeded) && (
           <div className="account-help">
-            <details>
+            <details open={recoveryNeeded || undefined}>
               <summary>Open an existing workspace</summary>
               <div className="help-content">
                 <p>
-                  Your existing local data can be opened while account setup
-                  is being completed.
+                  This existing local recovery option does not repair or change
+                  your online account link. Workspace storage checks still apply.
                 </p>
                 <button
                   type="button"
