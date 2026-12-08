@@ -332,7 +332,9 @@ test("loading screen is self-contained, softly glowing and respects reduced moti
   assert.match(html, /drop-shadow/);
   assert.match(html, /prefers-reduced-motion:reduce/);
   assert.match(html, /role="status"/);
-  assert.match(html, /<progress aria-label="Workspace setup">/);
+  assert.match(html, /<progress aria-label="Workspace setup" max="4" value="0">/);
+  assert.match(html, /0 of 4 stages completed/);
+  assert.doesNotMatch(html, /setup-sweep/);
   assert.ok(!/<script/i.test(html));
   assert.match(html, /default-src 'none'/);
 });

@@ -76,6 +76,7 @@ host = require("@integral/desktop-host").runDesktop({
   productName: "Integral One",
   windowTitle: "Integral | one",
   mode: "local",
+  prewarmLocalRuntime: true,
   userDataName: "Integral",
   singleInstanceDataName: "Integral",
   iconRoot: path.join(__dirname, "icons"),

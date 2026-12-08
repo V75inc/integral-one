@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validateWorkspace, invocation, startCore, runCli } = require('../lib/core-runtime');
+const { validateWorkspace, invocation, startCore, runCli, prepareBundledCore } = require('../lib/core-runtime');
 
 test('workspace URL restricts insecure origins and embedded credentials', () => {
   assert.equal(validateWorkspace('http://127.0.0.1:9006/'), 'http://127.0.0.1:9006');
@@ -43,14 +43,14 @@ function fakeProcess() {
 
 test('cold provisioning survives five minutes and reports only fixed progress messages', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const child = fakeProcess(), progress = [];
+  const child = fakeProcess(), progress = [], milestones = [];
   const result = runCli({file: 'uv', args: ['tool', 'run']}, ['up'], {
     timeout: 30 * 60_000,
     spawnProcess: (_file, _args, { env }) => {
       assert.equal(env.PYTHONUTF8, '1');
       return child;
     },
-    onProgress: message => progress.push(message),
+    onProgress: (message, phase) => { progress.push(message); milestones.push(phase.completed); assert.equal(phase.total, 4); },
   });
   child.stderr.emit('data', 'Downloading cpy');
   child.stderr.emit('data', 'thon-3.12 (20MiB)\nDownloading private-package (1MiB)\n');
@@ -61,6 +61,7 @@ test('cold provisioning survives five minutes and reports only fixed progress me
   child.stdout.emit('data', '{"state":"ready"}'); child.emit('close', 0);
   assert.deepEqual(await result, {state: 'ready'});
   assert.deepEqual(progress, ['Downloading Python for your workspace...', 'Downloading workspace components...', 'Preparing your workspace...', 'Preparing your local database…', 'Starting your workspace…']);
+  assert.deepEqual(milestones, [0, 0, 0, 1, 2]);
 });
 
 test('cold provisioning has a bounded retry message and ordinary operations keep five minutes', async t => {
@@ -106,7 +107,7 @@ for (const harness of [undefined, 'jvagent']) {
   });
 }
 
-test('Core-only bundled manifests launch without a legacy harness dependency', () => {
+test('Core-only bundled manifests launch without a legacy harness dependency', async () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
@@ -124,10 +125,24 @@ test('Core-only bundled manifests launch without a legacy harness dependency', (
       harness_provider_id: 'integral_native', sha256: { [wheel]: hash('wheel'), uv: hash('launcher') } };
     fs.writeFileSync(path.join(base, 'runtime.json'), JSON.stringify(manifest));
     const cli = invocation({ resources, command: '', prefix: '' });
+    const labels = [];
+    const prewarm = prepareBundledCore({ resources, runner: async (verified, args, options) => {
+      assert.deepEqual(verified, cli);
+      assert.deepEqual(args, ['--help']);
+      assert.equal(options.expectJson, false);
+      assert.equal(options.signal.aborted, false);
+      options.onProgress('Downloading workspace components...');
+    }});
+    const unsubscribe = prewarm.subscribe((label, phase) => { labels.push(label); assert.equal(phase.completed, 0); });
+    assert.equal(await prewarm.result, true);
+    unsubscribe();
+    assert.deepEqual(labels, ['Preparing workspace components…', 'Downloading workspace components...']);
+
     assert.deepEqual(cli.args, ['tool', 'run', '--managed-python', '--python', '3.12', '--index-url', 'https://pypi.org/simple',
       '--from', path.join(base, manifest.coreWheel), 'integral']);
     fs.writeFileSync(path.join(base, 'runtime.json'), JSON.stringify({ ...manifest, agentWheel: 'retired-jvagent.whl' }));
     assert.throws(() => invocation({ resources, command: '', prefix: '' }), /Invalid bundled runtime/);
+    assert.equal(await prepareBundledCore({ resources, runner: () => assert.fail('Invalid manifest may not run') }).result, false);
     fs.writeFileSync(path.join(base, 'runtime.json'), JSON.stringify({ ...manifest, contract_version: 2 }));
     assert.throws(() => invocation({ resources, command: '', prefix: '' }), /Invalid bundled runtime/);
     fs.writeFileSync(path.join(base, 'runtime.json'), JSON.stringify({ ...manifest, coreWheel: '../escape.whl' }));
@@ -172,4 +187,41 @@ test('a packaged host refuses a mismatched running Core version before opening t
   let requested = false;
   await assert.rejects(startCore({home:'/fixture',resources:'/missing',expectedVersion:'0.1.1rc68',command:{file:'integral',args:[]},runner:async()=>({contract_version:1,state:'ready',installation_id:'fixture',started:false,version:'0.1.1rc63+local10'}),request:async()=>{requested=true;return {ok:true}}}),/does not match the selected Integral version/);
   assert.equal(requested,false);
+});
+
+test('prewarm help drains non-JSON output and cancellation terminates its process', async () => {
+  const child = fakeProcess();
+  const result = runCli({ file: 'uv', args: [] }, ['--help'], {
+    expectJson: false, spawnProcess: () => child,
+  });
+  child.stdout.emit('data', 'CLI help text');
+  child.emit('close', 0);
+  assert.equal(await result, true);
+  const cancelled = fakeProcess(), controller = new AbortController();
+  const pending = assert.rejects(runCli({ file: 'uv', args: [] }, ['--help'], {
+    expectJson: false, signal: controller.signal, spawnProcess: () => cancelled,
+  }), /cancelled/);
+  controller.abort();
+  assert.equal(cancelled.kills, 1);
+  cancelled.emit('close', null);
+  await pending;
+});
+test('100 percent is reached only after the live workspace readiness response', async () => {
+  const phases = [];
+  let release;
+  const request = new Promise(resolve => { release = resolve; });
+  const done = startCore({home: '/test/fresh', resources: '/missing', command: {file: 'integral', args: []},
+    runner: async () => ({
+      contract_version: 1, state: 'ready', installation_id: 'synthetic', started: true,
+      deployment_profile: 'desktop_single_user', desktop_contract_version: 1,
+      harness_provider_id: 'integral_native', runtime_contract_version: 1,
+      supported_runtime_presets: ['local'], web_url: 'http://127.0.0.1:19006'
+    }), request: async () => request,
+    onProgress: (_status, phase) => phases.push(phase.completed),
+  });
+  await Promise.resolve();
+  assert.deepEqual(phases, [0, 3]);
+  release({ok: true, json: async () => ({runtime: {contract_version: 1, preset: 'local', identity: 'installation_owner'}})});
+  await done;
+  assert.deepEqual(phases, [0, 3, 4]);
 });

@@ -48,8 +48,11 @@ function invocation({ resources, command = process.env.INTEGRAL_CORE_COMMAND,
   return { file: 'integral', args: [] };
 }
 
-function runCli(command, args, { timeout = 300_000, spawnProcess = spawn, onProgress } = {}) {
+const setupProgress = completed => ({ completed, total: 4 });
+
+function runCli(command, args, { timeout = 300_000, spawnProcess = spawn, onProgress, expectJson = true, signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Workspace preparation cancelled.'));
     const env = { ...process.env };
     delete env.PYTHONPATH;
     // Core reads UTF-8 source and writes JSON on every supported host.
@@ -64,11 +67,17 @@ function runCli(command, args, { timeout = 300_000, spawnProcess = spawn, onProg
     let lastProgress = '';
     let corePhase = '';
     let timedOut = false;
+    const cancel = () => child.kill();
+    signal?.addEventListener('abort', cancel, { once: true });
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill();
     }, timeout);
-    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stdout.on('data', chunk => { if (expectJson) stdout += chunk; });
     child.stderr.on('data', chunk => {
       stderr = (stderr + chunk).slice(-8000);
       // Only fixed status messages reach the splash. Never forward logs, paths,
@@ -89,12 +98,16 @@ function runCli(command, args, { timeout = 300_000, spawnProcess = spawn, onProg
         else if (/^Downloading cpython-/.test(line)) status = 'Downloading Python for your workspace...';
         else if (/^Downloading /.test(line)) status = 'Downloading workspace components...';
         else if (/^(Prepared |Installed | Downloaded |Downloaded )/.test(line)) status = 'Preparing your workspace...';
-        if (status && status !== lastProgress) { lastProgress = status; onProgress(status); }
+        if (status && status !== lastProgress) {
+          lastProgress = status;
+          onProgress(status, setupProgress(corePhase === 'workspace' ? 2 : corePhase === 'database' ? 1 : 0));
+        }
       }
     });
-    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('error', error => { cleanup(); reject(error); });
     child.on('close', code => {
-      clearTimeout(timer);
+      cleanup();
+      if (signal?.aborted) return reject(new Error('Workspace preparation cancelled.'));
       if (timedOut) return reject(new Error(args[0] === 'up'
         ? 'Preparing your workspace took too long. Check your internet connection and try again.'
         : 'The workspace operation timed out. Retry the operation.'));
@@ -109,9 +122,41 @@ function runCli(command, args, { timeout = 300_000, spawnProcess = spawn, onProg
         error.exitCode = code;
         return reject(error);
       }
+      if (!expectJson) return resolve(true);
       try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Core returned an invalid runtime descriptor.')); }
     });
   });
+}
+
+// A verified bundled tool can be prepared while the user signs in. This
+// command only resolves/downloads the runtime and reads the CLI's help.
+// It has no home argument and does not initialize or start a workspace.
+function prepareBundledCore({ resources, runner = runCli } = {}) {
+  const controller = new AbortController();
+  let listener = null;
+  let lastStatus = 'Preparing workspace components…';
+  function onProgress(status) {
+    // runCli only emits its fixed, safe setup labels, not process output.
+    lastStatus = status;
+    listener?.(lastStatus, setupProgress(0));
+  }
+  const result = Promise.resolve().then(async () => {
+    const manifest = path.join(resources, 'core', 'runtime.json');
+    if (!fs.existsSync(manifest)) return false;
+    const cli = invocation({ resources, command: '', prefix: '' });
+    await runner(cli, ['--help'], {
+      timeout: 30 * 60_000, expectJson: false, signal: controller.signal, onProgress,
+    });
+    return true;
+  }).catch(() => false);
+  return {
+    result, cancel: () => controller.abort(),
+    subscribe(report) {
+      listener = report;
+      listener(lastStatus, setupProgress(0));
+      return () => { if (listener === report) listener = null; };
+    },
+  };
 }
 
 async function startCore({ home, resources, command, runner = runCli, request = fetch, onProgress, expectedVersion }) {
@@ -119,7 +164,7 @@ async function startCore({ home, resources, command, runner = runCli, request = 
   const args = ['up', '--home', home, '--no-open', '--json', '--profile', 'desktop_single_user'];
   // A first run downloads Python and the wheel's dependencies. Slow connections
   // need a larger provisioning bound; stop/session/backup keep the default bound.
-  onProgress?.('Preparing your private workspace. First-time setup may take several minutes...');
+  onProgress?.('Preparing your private workspace. First-time setup may take several minutes...', setupProgress(0));
   const runtime = await runner(cli, args, { timeout: 30 * 60_000, onProgress });
   if (runtime.contract_version !== 1 || runtime.state !== 'ready' || !runtime.installation_id || typeof runtime.started !== 'boolean') {
     throw new Error('This Core release does not support the desktop runtime contract.');
@@ -142,7 +187,7 @@ async function startCore({ home, resources, command, runner = runCli, request = 
   }
   // Verify the running API as well as the installed CLI: an older process may
   // already own this installation and advertise the legacy profile name.
-  onProgress?.('Checking workspace readiness…');
+  onProgress?.('Checking workspace readiness…', setupProgress(3));
   const response = await request(new URL('/api/meta/deployment', workspace), {
     redirect: 'error', signal: AbortSignal.timeout(15_000),
   });
@@ -151,7 +196,8 @@ async function startCore({ home, resources, command, runner = runCli, request = 
   if (capabilities.runtime?.contract_version !== 1 || capabilities.runtime?.preset !== 'local' || capabilities.runtime?.identity !== 'installation_owner') {
     throw new Error('An older or incompatible Integral session is running. Quit Integral and reopen it to finish updating.');
   }
+  onProgress?.('Workspace ready.', setupProgress(4));
   return { ...runtime, web_url: workspace, cli, owned: runtime.started };
 }
 
-module.exports = { validateWorkspace, invocation, runCli, startCore };
+module.exports = { validateWorkspace, invocation, runCli, startCore, prepareBundledCore };

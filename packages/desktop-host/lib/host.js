@@ -19,6 +19,7 @@ let quitting = false;
 let booting = true;
 let permissions = null;
 let stopping = null;
+let preparingCore = null;
 app.setName(options.productName || 'Integral');
 // Keep product storage explicit; never rename an existing data home for branding.
 if (options.userDataName && !app.commandLine.hasSwitch('user-data-dir')) {
@@ -71,9 +72,25 @@ async function boot() {
   // System chrome must follow appearance while onboarding is still open.
   themeIcons.start();
   const profilePath = app.getPath('userData');
+  // On truly fresh packaged One installations, overlap dependency preparation
+  // with account setup. The singleton lock is already held. Existing homes,
+  // alternate commands/locations and pending runtime update stores skip it.
+  if (options.prewarmLocalRuntime && options.mode === 'local' && app.isPackaged &&
+      !flag('home') && !process.env.INTEGRAL_HOME && !process.env.INTEGRAL_CORE_COMMAND &&
+      !process.env.INTEGRAL_CORE_ARGS && !flag('workspace-url') && !process.env.INTEGRAL_WORKSPACE_URL &&
+      !fs.existsSync(path.join(profilePath, 'core')) &&
+      !fs.existsSync(path.join(profilePath, 'runtime-updates'))) {
+    preparingCore = require('./core-runtime').prepareBundledCore({ resources: process.resourcesPath });
+  }
   // Trusted distribution code may complete onboarding before local authority boots.
   // This hook is deliberately provider-neutral and never runs inside a renderer.
-  if (options.beforeBoot) await options.beforeBoot({ userData: profilePath });
+  try {
+    if (options.beforeBoot) await options.beforeBoot({ userData: profilePath });
+  } catch (error) {
+    preparingCore?.cancel();
+    preparingCore = null;
+    throw error;
+  }
   fs.mkdirSync(profilePath, { recursive: true, mode: 0o700 });
   if (process.platform !== 'win32') fs.chmodSync(profilePath, 0o700);
   permissions = createPermissions({ session: session.defaultSession, systemPreferences, dialog, shell,
@@ -121,10 +138,26 @@ async function boot() {
           window: progress, ipcMain, clipboard, version: app.getVersion(),
           start: report => {
             canCloseSetup = false;
-            return startCore({ home, resources, onProgress: report, expectedVersion: options.expectedCoreVersion?.() }).finally(() => { canCloseSetup = true; });
+            return (async () => {
+              if (preparingCore) {
+                report('Preparing workspace components…', { completed: 0, total: 4 });
+                // Await the single prewarm command before actual startup.
+                // A failed prewarm does not block ordinary verified startup/retry.
+                const unsubscribe = preparingCore.subscribe?.(report);
+                try { await preparingCore.result; }
+                finally { unsubscribe?.(); preparingCore = null; }
+              }
+              return startCore({ home, resources, onProgress: report, expectedVersion: options.expectedCoreVersion?.() });
+            })().finally(() => { canCloseSetup = true; });
           },
         });
       } else {
+        if (preparingCore) {
+          onProgress('Preparing workspace components…');
+          const unsubscribe = preparingCore.subscribe?.(onProgress);
+          try { await preparingCore.result; }
+          finally { unsubscribe?.(); preparingCore = null; }
+        }
         runtime = await startCore({ home, resources, onProgress, expectedVersion: options.expectedCoreVersion?.() });
       }
       if (!runtime) { app.quit(); return; }
@@ -255,6 +288,7 @@ else {
   app.on('activate', () => { if (!window && workspace) void createWindow(); });
   app.on('window-all-closed', () => { if (!booting && process.platform !== 'darwin') app.quit(); });
   app.on('before-quit', event => {
+    preparingCore?.cancel();
     if (!runtime?.owned || quitting) return;
     event.preventDefault(); quitting = true;
     void stopRuntime().then(() => app.quit()).catch(error => {

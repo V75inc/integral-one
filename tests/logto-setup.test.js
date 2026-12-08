@@ -1298,10 +1298,23 @@ test("a second-instance callback completes the outstanding attempt", async (t) =
   assert.equal(verifyLogtoSetup(f.home, readState(f.home)).sub, SUBJECT);
 });
 
-test("a valid version 3 record opens the workspace with no network call", async (t) => {
+test("a valid version 3 record survives application bundle replacement and opens offline", async (t) => {
   const f = fixture(t);
+  // The package and persistent workspace are separate directories on macOS.
+  const packageRoot = fs.mkdtempSync(path.join(os.tmpdir(), "one-reinstall-fixture-"));
+  t.after(() => fs.rmSync(packageRoot, { recursive: true, force: true }));
+  const bundle = path.join(packageRoot, "Integral One.app");
+  fs.mkdirSync(bundle);
+  fs.writeFileSync(path.join(bundle, "version"), "first-install");
   f.issue();
   await f.exchange();
+  const activationFile = path.join(f.home, "one-account", "activation.json");
+  const activationBefore = fs.readFileSync(activationFile);
+  fs.writeFileSync(path.join(f.home, "installation.json"), JSON.stringify({ fixture: true }));
+  fs.rmSync(bundle, { recursive: true });
+  fs.mkdirSync(bundle);
+  fs.writeFileSync(path.join(bundle, "version"), "reinstall");
+  assert.deepEqual(fs.readFileSync(activationFile), activationBefore);
   const handlers = new Map();
   const calls = [];
   const controller = createController({
@@ -1738,6 +1751,22 @@ async function renderAccountPage(t, gate) {
     },
   };
 }
+
+test("recovery screen explains preserved setup and offers guidance instead of repeated sign-in", async (t) => {
+  const gate = {
+    handlers: new Map([["integral-one:activation-context", () => ({
+      configured: true, existingData: true, returning: true,
+      recoveryNeeded: true, canContinueOffline: false,
+    })]]),
+    event: () => ({}),
+  };
+  const page = await renderAccountPage(t, gate);
+  assert.match(page.text(), /Recover local setup/);
+  assert.match(page.alertText(), /could not be verified/);
+  assert.match(page.text(), /Do not delete your workspace or setup files/);
+  assert.match(page.text(), /Workspace storage checks still apply/);
+  assert.doesNotMatch(page.text(), /Restart sign-in|Continue in your browser/);
+});
 
 test("a different account is explained, foregrounded and retried with an explicit login", async (t) => {
   const f = fixture(t);

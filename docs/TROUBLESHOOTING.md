@@ -24,7 +24,7 @@ Do not create another account to recover an existing workspace. Use the account 
 
 ## First launch takes time
 
-The first launch prepares the local runtime and downloads dependencies. Later launches reuse the runtime cache. Keep internet available until initial setup completes. If startup reports an error, retain the exact message and installation logs; do not delete the data directory to retry.
+The first launch prepares the local runtime and downloads dependencies. On a fresh packaged installation, verified dependency preparation can overlap account sign-in; no local workspace starts until account setup has completed. Later launches reuse the runtime cache. The progress bar shows completed setup stages (components, database, workspace, readiness), not an estimated time or downloaded byte percentage. Keep internet available until initial setup completes. If startup reports an error, retain the exact message and installation logs; do not delete the data directory to retry.
 
 ## I signed out
 
