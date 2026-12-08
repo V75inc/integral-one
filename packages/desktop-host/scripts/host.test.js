@@ -108,7 +108,8 @@ async function localFixture({owned = true, stop = async () => ({state:'stopped'}
     process:{argv:['electron','main'],env:{},platform,resourcesPath:'/task/resources'},
     require:id=>{
       if(id==='electron')return electron;
-      if(id==='node:fs')return {mkdirSync(){},chmodSync(){},existsSync:file=>file.endsWith('/core') ? existingInstall : file.endsWith('/runtime-updates') ? pendingUpdates : false};
+      if(id==='node:path')return platform==='win32'?path.win32:path.posix;
+      if(id==='node:fs')return {mkdirSync(){},chmodSync(){},existsSync:file=>path.win32.basename(file)==='core' ? existingInstall : path.win32.basename(file)==='runtime-updates' ? pendingUpdates : false};
       if(id==='./core-runtime')return {prepareBundledCore,startCore:async ({onProgress,expectedVersion})=>{await beforeStart?.(expectedVersion);if(startupMessage)onProgress(startupMessage);return runtime;},runCli:async (cli,args)=>{stops.push({cli,args});return stop();}};
       if(id==='./setup-window' && recoverableSetup)return {recoverableSetup};
       if(id==='./theme-icons')return {createThemeIcons:()=>({start(){},current:()=>null})};
@@ -282,9 +283,9 @@ test('fresh packaged setup overlaps account sign-in, then serializes Core startu
   assert.deepEqual(order, ['prewarm-start', 'account-setup', 'actual-start']);
 });
 test('existing home or pending runtime updates skip dependency prewarm', async () => {
-  for (const fixture of [{existingInstall: true}, {pendingUpdates: true}, {packaged: false}]) {
+  for (const platform of ['darwin', 'win32']) for (const fixture of [{existingInstall: true}, {pendingUpdates: true}, {packaged: false}]) {
     let started = 0;
-    await localFixture({packaged: true, prewarmLocalRuntime: true, ...fixture,
+    await localFixture({platform, packaged: true, prewarmLocalRuntime: true, ...fixture,
       prepareBundledCore: () => assert.fail('Not a fresh package'), beforeStart: () => { started++; }});
     assert.equal(started, 1);
   }

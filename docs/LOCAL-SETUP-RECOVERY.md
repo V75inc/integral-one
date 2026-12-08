@@ -25,7 +25,28 @@ supported account process. If these cannot be established, preserve existing
 data and arrange a reviewed migration rather than silently replacing the
 binding. No automatic repair or conversion is provided by this change.
 
-Release gate: test an actual signed installer replacement on a clean disposal
+## Reconciled source verification
+
+The optional source-only qualification script, `scripts/qualify-source-runtime.js`,
+accepts two distinct disposable copies of the same reviewed bundle resources,
+validates their manifests and pinned runtime, runs help-only preparation, then
+exercises the complete Core owner-profile API lifecycle in an isolated temporary
+workspace. It does not package or replace an actual installation. Use isolated
+uv, Python and temporary directories; pass a copy of the Resources directory
+as each positional argument, not the production application path.
+
+On Dec 8 the actual reconciled host source started a new Core 0.1.1 runtime
+with verified progression 0,1,2,3,4. It initialized a synthetic owner profile,
+persisted a local name edit through the real Core API, stopped the owned
+runtime, then restarted the same workspace with the second verified bundle
+resource copy (stages 0,0,1,2,3,4). The original installation and owner identity,
+local name edit, and controller session remained valid. Final shutdown succeeded.
+This confirms persistent workspace continuity across a resource replacement
+and cold restart, alongside the separate account-controller fixture that checks
+offline activation-record continuity. It does not establish signed installer
+replacement, real provider sign-in or legacy binding recovery.
+
+Release gate: test an actual signed installer replacement on a clean disposable
 Mac profile, first with a valid current-version record, then with an existing
 legacy installation under an agreed migration protocol. Record only
 non-sensitive results. Do not use real customer records for qualification.

@@ -97,6 +97,18 @@ runtime, not a signed installer replacement or live provider login. The
 different cold runtime duration reinforces the case for determinate work
 stages rather than promised elapsed-time percentages.
 
+### Cross-platform qualification follow-up
+
+The first draft cloud run failed on Windows because a mocked fixture used
+POSIX-only path suffix matching, not because an actual installed Windows
+workspace had been tested. This has been corrected and the regression
+now exercises both Windows and POSIX path joining semantics locally.
+The Linux and macOS jobs passed the source/runtime stages and correctly
+failed immutable host-package inspection: source differs from the existing
+dev.20 tarball. This is an intentional promotion gate, not a test to suppress.
+The source-only replacement-resource qualification is detailed in
+[Local setup recovery](LOCAL-SETUP-RECOVERY.md).
+
 ### Promotion gate (do not merge or release this draft as-is)
 
 The checked-in desktop-host source in this draft is intentionally ahead of

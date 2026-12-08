@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { invocation, startCore, runCli } = require('@integral/desktop-host/core-runtime');
+const bundledHost = require('@integral/desktop-host/core-runtime');
 const { localSession } = require('@integral/desktop-host/local-session');
 const assert = require('node:assert/strict');
 const { createProfileInitializer } = require('../desktop/accounts/local-profile');
@@ -25,12 +25,14 @@ function runtimeDiagnostics(home) {
   }).join('\n');
 }
 
-async function qualifyRuntime(resources = path.join(__dirname, '../resources')) {
+async function qualifyRuntime(resources = path.join(__dirname, '../resources'), { host = bundledHost, expectedVersion, replacementResources = resources } = {}) {
+  const { invocation, startCore, runCli } = host;
   // Explicit empty overrides force the integrity-pinned bundled artifacts.
   const command = invocation({resources, command: '', prefix: ''});
+  const replacementCommand = invocation({resources: replacementResources, command: '', prefix: ''});
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'integral-one-runtime-'));
   try {
-    const runtime = await startCore({home, resources, command});
+    const runtime = await startCore({home, resources, command, expectedVersion});
     if (!runtime.owned) throw new Error('A fresh qualification home must own its runtime.');
     const session = await localSession(runtime);
     if (!session.access_token || !session.refresh_token) throw new Error('Controller session is incomplete.');
@@ -50,7 +52,7 @@ async function qualifyRuntime(resources = path.join(__dirname, '../resources')) 
     assert.equal(seeded.display_name,'Signup qualification','The signed-in name must be saved in Core');
     await api(runtime,session.access_token,'PUT',{display_name:'Chosen local name'});
     assert.equal((await runCli(command,['stop','--home',home,'--json','--if-pid',String(runtime.pid),'--if-created',String(runtime.process_created)])).state,'stopped');
-    const restarted=await startCore({home,resources,command});
+    const restarted=await startCore({home,resources:replacementResources,command:replacementCommand,expectedVersion});
     assert.equal(restarted.installation_id,runtime.installation_id);
     await initialize()(restarted);
     const renewed=await localSession(restarted),retained=await api(restarted,renewed.access_token);
@@ -62,7 +64,7 @@ async function qualifyRuntime(resources = path.join(__dirname, '../resources')) 
     throw error;
   } finally {
     // Stop before removal. If stopping fails, retain the synthetic home for recovery.
-    const stopped = await runCli(command, ['stop', '--home', home, '--json']);
+    const stopped = await runCli(replacementCommand, ['stop', '--home', home, '--json']);
     if (stopped.state !== 'stopped') throw new Error('Runtime shutdown was not confirmed; synthetic home retained.');
     fs.rmSync(home, {recursive: true, force: true});
   }
